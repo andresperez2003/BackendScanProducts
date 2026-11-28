@@ -178,6 +178,25 @@ class ProductoConSeguimientos(AppError):
         super().__init__("El producto tiene seguimientos asociados")
 
 
+class CodigoBarrasDuplicado(AppError):
+    """Otro producto de la misma empresa ya tiene ese código de barras (f011)."""
+
+    status_code = 409
+
+    def __init__(self, barcode: str):
+        self.barcode = barcode
+        super().__init__(f"El código de barras '{barcode}' ya lo tiene otro producto")
+
+
+class IvaSinPorcentaje(AppError):
+    """Se intenta cobrar IVA sin haber dicho cuánto (f011)."""
+
+    status_code = 422
+
+    def __init__(self):
+        super().__init__("Para cobrar IVA hay que indicar el porcentaje")
+
+
 class LoteDuplicado(AppError):
     """El producto ya tiene un seguimiento con ese número de lote."""
 

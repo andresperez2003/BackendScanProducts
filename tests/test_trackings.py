@@ -12,7 +12,7 @@ def _datos(product_id, **cambios):
 
 def _crear_producto(client, headers, supplier_id, name="Queso"):
     respuesta = client.post(
-        "/products/", json={"name": name, "unit": "kg", "supplier_id": supplier_id}, headers=headers
+        "/products/", json={"name": name, "unit": "kg", "supplier_id": supplier_id, "price": 1000}, headers=headers
     )
     assert respuesta.status_code == 201
     return respuesta.json()

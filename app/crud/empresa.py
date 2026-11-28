@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.crud import plan as crud_plan
 from app.crud import usuario as crud_usuario
-from app.exceptions import UsuarioYaExiste
+from app.exceptions import IvaSinPorcentaje, UsuarioYaExiste
 from app.models.empresa import Empresa
 from app.schemas.empresa import EmpresaCreate, EmpresaPatch, EmpresaUpdate
 
@@ -43,6 +43,11 @@ def _aplicar_cambios(db: Session, empresa_id: int, cambios: dict) -> Empresa | N
         return None
     for campo, valor in cambios.items():
         setattr(empresa, campo, valor)
+    # Con PATCH se puede activar el IVA sin mandar el porcentaje si ya había
+    # uno guardado; si no hay ninguno, la base lo rechazaría con un 500.
+    if empresa.iva_activo and empresa.iva_porcentaje is None:
+        db.rollback()
+        raise IvaSinPorcentaje()
     db.commit()
     db.refresh(empresa)
     return empresa

@@ -5,6 +5,8 @@ from app.security import verificar_contrasena
 from tests.conftest import headers_de, usuario_de
 
 URL = "/empresas/"
+# Cómo queda el IVA de una empresa nueva (f011): desactivado.
+SIN_IVA = {"iva_activo": False, "iva_porcentaje": None, "iva_todos": True}
 
 
 def _datos(**cambios):
@@ -26,7 +28,7 @@ def test_crear_empresa(client, db):
 
     assert respuesta.status_code == 201
     cuerpo = respuesta.json()
-    assert cuerpo == {"id": cuerpo["id"], "nombre": "Empresa Dos"}
+    assert cuerpo == {"id": cuerpo["id"], "nombre": "Empresa Dos"} | SIN_IVA
 
 
 def test_crear_empresa_crea_su_primer_administrador(client, db):
@@ -194,7 +196,7 @@ def test_actualizar_empresa(client, db, empresa_existente, headers_auth):
     )
 
     assert respuesta.status_code == 200
-    assert respuesta.json() == {"id": empresa_id, "nombre": "Nuevo"}
+    assert respuesta.json() == {"id": empresa_id, "nombre": "Nuevo"} | SIN_IVA
     assert verificar_contrasena("secreta123", usuario_de(db, "empresa_uno").contrasena)
 
 

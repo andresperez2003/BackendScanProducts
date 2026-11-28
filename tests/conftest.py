@@ -159,7 +159,7 @@ def supplier(client, headers_auth):
 def product(client, headers_auth, supplier):
     respuesta = client.post(
         "/products/",
-        json={"name": "Leche", "unit": "l", "supplier_id": supplier["id"]},
+        json={"name": "Leche", "unit": "l", "supplier_id": supplier["id"], "price": 4500},
         headers=headers_auth,
     )
     assert respuesta.status_code == 201

@@ -1,20 +1,26 @@
-"""p015 · Migración de empresas a usuarios (f010), con Alembic sobre una base aparte.
+"""p015 · Migraciones con Alembic sobre una base aparte.
 
-Crea la base "scanproducts_migraciones", la lleva hasta antes de f010, mete
-empresas como estaban en el MVP y comprueba la subida y la bajada.
+Crea la base "scanproducts_migraciones", la lleva hasta antes de cada cambio,
+mete datos como estaban entonces y comprueba la subida y la bajada:
+empresas a usuarios (f010) y precios e IVA (f011).
 """
 
 import pytest
 from alembic import command
+from alembic.autogenerate import compare_metadata
 from alembic.config import Config
+from alembic.migration import MigrationContext
 from sqlalchemy import create_engine, inspect, text
 
+import app.models  # noqa: F401  (registra todos los modelos en Base.metadata)
 from app.config import get_settings
+from app.database import Base
 from app.security import hashear_contrasena, verificar_contrasena
 
 MIG_DB = "scanproducts_migraciones"
 ANTES_DE_F010 = "d8a2c5e91f37"
 F010 = "e4b7a1c9d2f0"
+F011 = "f1c3a5e7b9d2"
 
 
 def _url(nombre_db: str) -> str:
@@ -127,3 +133,102 @@ def test_subir_y_bajar_sin_empresas(alembic_cfg):
     command.upgrade(cfg, "head")
 
     assert inspect(engine).has_table("usuarios")
+
+
+# --- f011: precios del producto e IVA ---
+
+
+def _producto_de_antes(engine) -> None:
+    with engine.begin() as conn:
+        empresa = conn.scalar(text("SELECT id FROM empresas WHERE nombre = 'Acme'"))
+        proveedor = conn.scalar(
+            text("INSERT INTO suppliers (name, empresa_id) VALUES ('P', :e) RETURNING id"),
+            {"e": empresa},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO products (name, unit, supplier_id, empresa_id) "
+                "VALUES ('Leche', 'l', :s, :e), ('Queso', 'kg', :s, :e)"
+            ),
+            {"s": proveedor, "e": empresa},
+        )
+
+
+def test_subir_f011_deja_los_productos_sin_precio_y_activos(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F010)
+    _producto_de_antes(engine)
+
+    command.upgrade(cfg, F011)
+
+    with engine.connect() as conn:
+        productos = conn.execute(
+            text("SELECT price, barcode, sku, cost, active, aplica_iva FROM products ORDER BY id")
+        ).all()
+        empresas = conn.execute(
+            text("SELECT iva_activo, iva_porcentaje, iva_todos FROM empresas ORDER BY id")
+        ).all()
+    assert productos == [(0, None, None, None, True, True)] * 2
+    assert empresas == [(False, None, True)] * 2
+
+
+def test_f011_codigo_unico_por_empresa_en_la_base(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F010)
+    _producto_de_antes(engine)
+    command.upgrade(cfg, F011)
+
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE products SET barcode = '7701' WHERE name = 'Leche'"))
+        with pytest.raises(Exception, match="uq_products_empresa_barcode"):
+            conn.execute(text("UPDATE products SET barcode = '7701' WHERE name = 'Queso'"))
+
+
+def test_f011_iva_activo_sin_porcentaje_lo_frena_la_base(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F011)
+
+    with engine.begin() as conn:
+        with pytest.raises(Exception, match="ck_empresas_iva_activo"):
+            conn.execute(text("UPDATE empresas SET iva_activo = true"))
+
+
+def test_bajar_f011_quita_las_columnas_y_conserva_los_productos(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F010)
+    _producto_de_antes(engine)
+    command.upgrade(cfg, F011)
+
+    command.downgrade(cfg, F010)
+
+    columnas = {c["name"] for c in inspect(engine).get_columns("products")}
+    assert not {"price", "barcode", "sku", "cost", "active", "aplica_iva"} & columnas
+    columnas = {c["name"] for c in inspect(engine).get_columns("empresas")}
+    assert not {"iva_activo", "iva_porcentaje", "iva_todos"} & columnas
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM products")) == 2
+
+
+# --- Las migraciones y los modelos describen la misma base ---
+
+
+def test_las_migraciones_coinciden_con_los_modelos(alembic_cfg):
+    """Los tests crean las tablas desde los modelos (create_all) y producción
+    con las migraciones: si se olvida una columna o restricción en la
+    migración, este test lo detecta.
+    """
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, "head")
+
+    with engine.connect() as conn:
+        diferencias = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+
+    assert diferencias == []

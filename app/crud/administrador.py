@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.crud import intento_login as crud_intentos
+from app.crud.busqueda import patron_contiene
 from app.crud import plan as crud_plan
 from app.exceptions import (
     ContrasenaActualIncorrecta,
@@ -99,7 +100,7 @@ def listar_empresas(db: Session, buscar: str | None = None) -> list[EmpresaAdmin
     por el nombre de la empresa o el de cualquiera de sus usuarios (sin importar mayúsculas)."""
     consulta = select(Empresa).options(joinedload(Empresa.plan)).order_by(func.lower(Empresa.nombre), Empresa.id)
     if buscar and buscar.strip():
-        patron = f"%{_escapar_like(buscar.strip())}%"
+        patron = patron_contiene(buscar)
         de_un_usuario = exists().where(Usuario.empresa_id == Empresa.id, Usuario.usuario.ilike(patron, escape="\\"))
         consulta = consulta.where(or_(Empresa.nombre.ilike(patron, escape="\\"), de_un_usuario))
     empresas = list(db.scalars(consulta))
@@ -175,11 +176,6 @@ def _empresa_o_404(db: Session, empresa_id: int) -> Empresa:
     if empresa is None:
         raise EmpresaNoEncontrada()
     return empresa
-
-
-def _escapar_like(texto: str) -> str:
-    """Para que % y _ escritos en el buscador se busquen tal cual."""
-    return texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 # ---------------------------------------------------------------- planes

@@ -1,21 +1,41 @@
-from fastapi import APIRouter, Depends
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.crud import product as crud_product
-from app.dependency import get_db, get_empresa_actual, get_empresa_admin
+from app.dependency import get_db, get_empresa_admin, get_usuario_actual
 from app.models.empresa import Empresa
+from app.models.product import Product
+from app.models.usuario import Usuario
 from app.schemas.comun import IdPath, IdQuery
 from app.schemas.product import (
+    CODIGO_MAX,
     ProductCreate,
     ProductPatch,
     ProductRead,
+    ProductReadAdmin,
     ProductUpdate,
 )
 
 router = APIRouter(prefix="/products", tags=["products"])
 
+# El costo de compra solo lo ve un administrador (f011): al cajero se le
+# responde con ProductRead, que no tiene ese campo.
+_SEGUN_ROL = {
+    200: {
+        "description": "Un administrador recibe también `cost`; un cajero no.",
+        "model": ProductReadAdmin,
+    }
+}
 
-@router.post("/", response_model=ProductRead, status_code=201)
+
+def _para(usuario: Usuario, product: Product) -> ProductRead:
+    esquema = ProductReadAdmin if usuario.es_admin else ProductRead
+    return esquema.model_validate(product)
+
+
+@router.post("/", response_model=ProductReadAdmin, status_code=201)
 def crear_product(
     datos: ProductCreate,
     db: Session = Depends(get_db),
@@ -24,26 +44,38 @@ def crear_product(
     return crud_product.crear(db, empresa.id, datos)
 
 
-@router.get("/", response_model=list[ProductRead])
+@router.get("/", response_model=None, responses=_SEGUN_ROL)
 def listar_products(
     supplier_id: IdQuery = None,
+    barcode: Annotated[str | None, Query(max_length=CODIGO_MAX)] = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    active: bool | None = None,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
-):
-    """Lista los productos de la empresa; `?supplier_id=` filtra por proveedor."""
-    return crud_product.listar(db, empresa.id, supplier_id)
+    usuario: Usuario = Depends(get_usuario_actual),
+) -> list[ProductRead]:
+    """Lista los productos de la empresa.
+
+    - `?supplier_id=`: de ese proveedor.
+    - `?barcode=`: el producto con ese código exacto (lista de uno o vacía).
+    - `?q=`: el texto en el nombre, el SKU o el código de barras.
+    - `?active=true|false`: solo los activos o los inactivos.
+    """
+    products = crud_product.listar(
+        db, usuario.empresa_id, supplier_id, barcode=barcode, q=q, active=active
+    )
+    return [_para(usuario, product) for product in products]
 
 
-@router.get("/{product_id}", response_model=ProductRead)
+@router.get("/{product_id}", response_model=None, responses=_SEGUN_ROL)
 def obtener_product(
     product_id: IdPath,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
-):
-    return crud_product.obtener(db, empresa.id, product_id)
+    usuario: Usuario = Depends(get_usuario_actual),
+) -> ProductRead:
+    return _para(usuario, crud_product.obtener(db, usuario.empresa_id, product_id))
 
 
-@router.put("/{product_id}", response_model=ProductRead)
+@router.put("/{product_id}", response_model=ProductReadAdmin)
 def actualizar_product(
     product_id: IdPath,
     datos: ProductUpdate,
@@ -53,7 +85,7 @@ def actualizar_product(
     return crud_product.actualizar(db, empresa.id, product_id, datos)
 
 
-@router.patch("/{product_id}", response_model=ProductRead)
+@router.patch("/{product_id}", response_model=ProductReadAdmin)
 def actualizar_product_parcial(
     product_id: IdPath,
     datos: ProductPatch,
