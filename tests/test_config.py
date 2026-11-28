@@ -66,6 +66,14 @@ def test_docs_apagadas_por_defecto(sin_entorno, monkeypatch):
     assert sin_entorno().mostrar_docs is False
 
 
+def test_cors_origins_sin_barra_final(sin_entorno, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", f"postgresql://user:clave@{NEON}")
+
+    settings = sin_entorno(cors_origins="https://app.vercel.app/ , http://localhost:5173")
+
+    assert settings.cors_origins_lista == ["https://app.vercel.app", "http://localhost:5173"]
+
+
 def test_database_url_con_esquema_invalido(sin_entorno, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "mysql://user:clave@host/db")
 

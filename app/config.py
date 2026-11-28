@@ -47,7 +47,9 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_lista(self) -> list[str]:
-        return [origen.strip() for origen in self.cors_origins.split(",") if origen.strip()]
+        # Sin "/" final: el navegador manda el origen sin ella y CORS compara el
+        # texto exacto (copiar la URL de Vercel con la barra bloqueaba todo).
+        return [origen.strip().rstrip("/") for origen in self.cors_origins.split(",") if origen.strip()]
 
     @model_validator(mode="after")
     def _hay_conexion(self):
