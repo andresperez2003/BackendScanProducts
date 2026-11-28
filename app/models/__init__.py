@@ -6,6 +6,7 @@ from app.models.plan import Plan
 from app.models.product import Product
 from app.models.supplier import Supplier
 from app.models.tracking import Tracking
+from app.models.usuario import Usuario
 
 __all__ = [
     "Administrador",
@@ -16,4 +17,5 @@ __all__ = [
     "Product",
     "Supplier",
     "Tracking",
+    "Usuario",
 ]

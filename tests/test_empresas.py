@@ -2,7 +2,7 @@ from sqlalchemy import select
 
 from app.models.empresa import Empresa
 from app.security import verificar_contrasena
-from tests.conftest import headers_de
+from tests.conftest import headers_de, usuario_de
 
 URL = "/empresas/"
 
@@ -12,23 +12,32 @@ def _datos(**cambios):
     return datos | cambios
 
 
-def _crear_otra(client):
-    """Crea una segunda empresa y devuelve (datos, headers con su token)."""
+def _crear_otra(client, db):
+    """Crea una segunda empresa y devuelve (datos, headers con el token de su administrador)."""
     otra = client.post(URL, json=_datos()).json()
-    return otra, headers_de(otra["id"])
+    return otra, headers_de(usuario_de(db, "empresa_dos").id)
 
 
 # --- POST /empresas (público) ---
 
 
-def test_crear_empresa(client):
+def test_crear_empresa(client, db):
     respuesta = client.post(URL, json=_datos())
 
     assert respuesta.status_code == 201
     cuerpo = respuesta.json()
-    assert cuerpo["nombre"] == "Empresa Dos"
-    assert cuerpo["usuario"] == "empresa_dos"
-    assert isinstance(cuerpo["id"], int)
+    assert cuerpo == {"id": cuerpo["id"], "nombre": "Empresa Dos"}
+
+
+def test_crear_empresa_crea_su_primer_administrador(client, db):
+    """f010: el usuario del registro es el primer administrador de la empresa."""
+    empresa_id = client.post(URL, json=_datos()).json()["id"]
+
+    admin = usuario_de(db, "empresa_dos")
+    assert admin.empresa_id == empresa_id
+    assert admin.rol == "admin"
+    assert admin.activo is True
+    assert admin.nombre == "empresa_dos"
 
 
 def test_crear_empresa_no_devuelve_contrasena(client):
@@ -38,18 +47,27 @@ def test_crear_empresa_no_devuelve_contrasena(client):
 
 
 def test_crear_empresa_guarda_contrasena_hasheada(client, db):
-    empresa_id = client.post(URL, json=_datos()).json()["id"]
+    client.post(URL, json=_datos())
 
-    guardada = db.get(Empresa, empresa_id).contrasena
+    guardada = usuario_de(db, "empresa_dos").contrasena
     assert guardada != "clave1234"
     assert verificar_contrasena("clave1234", guardada)
 
 
-def test_crear_empresa_usuario_duplicado(client, empresa_existente):
-    respuesta = client.post(URL, json=_datos(usuario=empresa_existente["usuario"]))
+def test_crear_empresa_usuario_duplicado(client, db, empresa_existente):
+    respuesta = client.post(URL, json=_datos(usuario="empresa_uno"))
 
     assert respuesta.status_code == 409
     assert respuesta.json()["detail"] == "El usuario 'empresa_uno' ya está en uso"
+    # No queda una empresa sin usuarios.
+    assert db.scalar(select(Empresa).where(Empresa.nombre == "Empresa Dos")) is None
+
+
+def test_crear_empresa_usuario_de_un_cajero_duplicado(client, cajero):
+    """El usuario es único entre todos los usuarios, no solo entre administradores."""
+    respuesta = client.post(URL, json=_datos(usuario="cajero_uno"))
+
+    assert respuesta.status_code == 409
 
 
 def test_crear_empresa_falta_campo(client):
@@ -136,8 +154,8 @@ def test_obtener_empresa_sin_token(client, empresa_existente):
     assert respuesta.status_code == 401
 
 
-def test_obtener_otra_empresa(client, empresa_existente, headers_auth):
-    otra, _ = _crear_otra(client)
+def test_obtener_otra_empresa(client, db, empresa_existente, headers_auth):
+    otra, _ = _crear_otra(client, db)
 
     respuesta = client.get(f"{URL}{otra['id']}", headers=headers_auth)
 
@@ -171,13 +189,13 @@ def test_actualizar_empresa(client, db, empresa_existente, headers_auth):
 
     respuesta = client.put(
         f"{URL}{empresa_id}",
-        json={"nombre": "Nuevo", "usuario": "nuevo_usuario"},
+        json={"nombre": "Nuevo"},
         headers=headers_auth,
     )
 
     assert respuesta.status_code == 200
-    assert respuesta.json() == {"id": empresa_id, "nombre": "Nuevo", "usuario": "nuevo_usuario"}
-    assert verificar_contrasena("secreta123", db.get(Empresa, empresa_id).contrasena)
+    assert respuesta.json() == {"id": empresa_id, "nombre": "Nuevo"}
+    assert verificar_contrasena("secreta123", usuario_de(db, "empresa_uno").contrasena)
 
 
 def test_actualizar_empresa_con_contrasena_rechazada(client, db, empresa_existente, headers_auth):
@@ -185,30 +203,29 @@ def test_actualizar_empresa_con_contrasena_rechazada(client, db, empresa_existen
 
     respuesta = client.put(
         f"{URL}{empresa_id}",
-        json={"nombre": "Nuevo", "usuario": "nuevo_usuario", "contrasena": "nueva12345"},
+        json={"nombre": "Nuevo", "contrasena": "nueva12345"},
         headers=headers_auth,
     )
 
     assert respuesta.status_code == 422
-    assert verificar_contrasena("secreta123", db.get(Empresa, empresa_id).contrasena)
+    assert verificar_contrasena("secreta123", usuario_de(db, "empresa_uno").contrasena)
 
 
-def test_actualizar_empresa_usuario_duplicado(client, empresa_existente):
-    otra, headers_otra = _crear_otra(client)
-
+def test_actualizar_empresa_con_usuario_rechazado(client, db, empresa_existente, headers_auth):
+    """f010: el usuario es de cada persona (se cambia en /usuarios), no de la empresa."""
     respuesta = client.put(
-        f"{URL}{otra['id']}",
-        json={"nombre": "Cambio", "usuario": "empresa_uno"},
-        headers=headers_otra,
+        f"{URL}{empresa_existente['id']}",
+        json={"nombre": "Cambio", "usuario": "otro_usuario"},
+        headers=headers_auth,
     )
 
-    assert respuesta.status_code == 409
-    assert client.get(f"{URL}{otra['id']}", headers=headers_otra).json() == otra
+    assert respuesta.status_code == 422
+    assert usuario_de(db, "empresa_uno") is not None
 
 
 def test_actualizar_empresa_falta_campo(client, empresa_existente, headers_auth):
     respuesta = client.put(
-        f"{URL}{empresa_existente['id']}", json={"nombre": "Solo nombre"}, headers=headers_auth
+        f"{URL}{empresa_existente['id']}", json={}, headers=headers_auth
     )
 
     assert respuesta.status_code == 422
@@ -222,10 +239,10 @@ def test_actualizar_empresa_sin_token(client, empresa_existente):
     assert respuesta.status_code == 401
 
 
-def test_actualizar_otra_empresa(client, empresa_existente, headers_auth):
-    otra, _ = _crear_otra(client)
+def test_actualizar_otra_empresa(client, db, empresa_existente, headers_auth):
+    otra, _ = _crear_otra(client, db)
 
-    respuesta = client.put(f"{URL}{otra['id']}", json={"nombre": "Hackeada", "usuario": "empresa_dos"}, headers=headers_auth)
+    respuesta = client.put(f"{URL}{otra['id']}", json={"nombre": "Hackeada"}, headers=headers_auth)
 
     assert respuesta.status_code == 403
     assert respuesta.json()["detail"] == "No tienes permiso sobre esta empresa"
@@ -251,12 +268,12 @@ def test_patch_contrasena_rechazada(client, db, empresa_existente, headers_auth)
     )
 
     assert respuesta.status_code == 422
-    assert verificar_contrasena("secreta123", db.get(Empresa, empresa_id).contrasena)
+    assert verificar_contrasena("secreta123", usuario_de(db, "empresa_uno").contrasena)
 
 
 def test_patch_null_se_ignora(client, empresa_existente, headers_auth):
     respuesta = client.patch(
-        f"{URL}{empresa_existente['id']}", json={"usuario": None}, headers=headers_auth
+        f"{URL}{empresa_existente['id']}", json={"nombre": None}, headers=headers_auth
     )
 
     assert respuesta.status_code == 200
@@ -265,25 +282,19 @@ def test_patch_null_se_ignora(client, empresa_existente, headers_auth):
 
 def test_patch_body_vacio(client, db, empresa_existente, headers_auth):
     empresa_id = empresa_existente["id"]
-    hash_antes = db.get(Empresa, empresa_id).contrasena
 
     respuesta = client.patch(f"{URL}{empresa_id}", json={}, headers=headers_auth)
 
     assert respuesta.status_code == 200
     assert respuesta.json() == empresa_existente
-    assert db.get(Empresa, empresa_id).contrasena == hash_antes
 
 
-def test_patch_usuario_duplicado(client, empresa_existente):
-    otra, headers_otra = _crear_otra(client)
-
+def test_patch_usuario_rechazado(client, empresa_existente, headers_auth):
     respuesta = client.patch(
-        f"{URL}{otra['id']}", json={"usuario": "empresa_uno"}, headers=headers_otra
+        f"{URL}{empresa_existente['id']}", json={"usuario": "otro"}, headers=headers_auth
     )
 
-    assert respuesta.status_code == 409
-    assert respuesta.json()["detail"] == "El usuario 'empresa_uno' ya está en uso"
-    assert client.get(f"{URL}{otra['id']}", headers=headers_otra).json() == otra
+    assert respuesta.status_code == 422
 
 
 def test_patch_sin_token(client, empresa_existente):
@@ -292,8 +303,8 @@ def test_patch_sin_token(client, empresa_existente):
     assert respuesta.status_code == 401
 
 
-def test_patch_otra_empresa(client, empresa_existente, headers_auth):
-    otra, headers_otra = _crear_otra(client)
+def test_patch_otra_empresa(client, db, empresa_existente, headers_auth):
+    otra, headers_otra = _crear_otra(client, db)
 
     respuesta = client.patch(f"{URL}{otra['id']}", json={"nombre": "Hackeada"}, headers=headers_auth)
 
@@ -318,7 +329,7 @@ def test_eliminar_empresa_sin_token(client, empresa_existente):
 
 
 def test_eliminar_otra_empresa(client, db, empresa_existente, headers_auth):
-    otra, _ = _crear_otra(client)
+    otra, _ = _crear_otra(client, db)
 
     respuesta = client.delete(f"{URL}{otra['id']}", headers=headers_auth)
 

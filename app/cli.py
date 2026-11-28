@@ -1,7 +1,7 @@
 """Administración desde la consola: el primer administrador y los planes (respaldo del panel).
 
     python -m app.cli planes                    lista los planes
-    python -m app.cli ver <usuario>             plan y lecturas usadas de la empresa
+    python -m app.cli ver <usuario>             plan y lecturas usadas de la empresa de ese usuario
     python -m app.cli plan <usuario> <plan>     activa el plan desde hoy (por nombre: demo, basico, pro...)
     python -m app.cli quitar <usuario>          deja a la empresa sin plan
     python -m app.cli crear-admin <usuario>     crea un administrador del panel (pide la contraseña)
@@ -17,17 +17,17 @@ import getpass
 import sys
 
 from app.crud import administrador as crud_admin
-from app.crud import empresa as crud_empresa
 from app.crud import plan as crud_plan
+from app.crud import usuario as crud_usuario
 from app.database import SessionLocal
 from app.exceptions import UsuarioYaExiste
 from app.schemas.admin import ADMIN_USUARIO_MAX
 from app.schemas.empresa import CONTRASENA_MAX, CONTRASENA_MIN
 
 
-def _imprimir(db, empresa) -> None:
+def _imprimir(db, empresa, usuario: str) -> None:
     estado = crud_plan.estado(db, empresa)
-    print(f"{empresa.nombre} ({empresa.usuario})")
+    print(f"{empresa.nombre} (usuario: {usuario})")
     if estado.plan_id is None:
         print("  Plan:     sin plan")
         return
@@ -96,10 +96,12 @@ def main(argumentos: list[str] | None = None) -> int:
         if args.comando == "planes":
             _listar_planes(db)
             return 0
-        empresa = crud_empresa.obtener_por_usuario(db, args.usuario)
-        if empresa is None:
-            print(f"No existe una empresa con el usuario '{args.usuario}'", file=sys.stderr)
+        # Cualquier usuario de la empresa sirve para encontrarla (f010).
+        usuario = crud_usuario.obtener_por_usuario(db, args.usuario)
+        if usuario is None:
+            print(f"No existe el usuario '{args.usuario}'", file=sys.stderr)
             return 1
+        empresa = usuario.empresa
         if args.comando == "plan":
             elegido = crud_plan.buscar(db, args.plan)
             if elegido is None:
@@ -111,7 +113,7 @@ def main(argumentos: list[str] | None = None) -> int:
         elif args.comando == "quitar":
             crud_plan.activar(db, empresa, None)
             print("Plan quitado.")
-        _imprimir(db, empresa)
+        _imprimir(db, empresa, args.usuario)
     return 0
 
 

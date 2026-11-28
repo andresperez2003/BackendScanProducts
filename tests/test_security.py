@@ -72,11 +72,19 @@ def test_token_de_empresa_no_sirve_como_admin():
         decodificar_token(crear_token(5, 0), tipo="admin")
 
 
-def test_token_sin_tipo_es_de_empresa():
-    """Los tokens emitidos antes de existir "tipo" siguen siendo de empresa."""
+@pytest.mark.parametrize("tipo", [None, "empresa"])
+def test_tokens_de_antes_de_los_usuarios_ya_no_sirven(tipo):
+    """f010: antes "sub" era el id de la empresa; ahora es el del usuario.
+
+    Un token viejo (sin "tipo" o con tipo "empresa") podría apuntar a otro
+    usuario con ese id, así que se rechaza: hay que volver a iniciar sesión.
+    """
     payload = {"sub": "5", "ver": 0, "exp": datetime.now(UTC) + timedelta(minutes=5)}
+    if tipo:
+        payload["tipo"] = tipo
     token = jwt.encode(payload, get_settings().secret_key, algorithm=ALGORITMO)
 
-    assert decodificar_token(token) == (5, 0)
+    with pytest.raises(TokenInvalido):
+        decodificar_token(token)
     with pytest.raises(TokenInvalido):
         decodificar_token(token, tipo="admin")

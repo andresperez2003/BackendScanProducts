@@ -30,16 +30,16 @@ def verificar_contrasena(contrasena: str, contrasena_hash: str | None) -> bool:
         return False
 
 
-TipoToken = Literal["empresa", "admin"]
+TipoToken = Literal["usuario", "admin"]
 
 
 def crear_token(
     sujeto_id: int,
     version_token: int,
     expira_en: timedelta | None = None,
-    tipo: TipoToken = "empresa",
+    tipo: TipoToken = "usuario",
 ) -> str:
-    """Token de una empresa o, con tipo="admin", de un administrador."""
+    """Token de un usuario de una empresa o, con tipo="admin", de un administrador del panel."""
     settings = get_settings()
     if expira_en is None:
         expira_en = timedelta(minutes=settings.access_token_expire_minutes)
@@ -52,16 +52,17 @@ def crear_token(
     return jwt.encode(payload, settings.secret_key, algorithm=ALGORITMO)
 
 
-def decodificar_token(token: str, tipo: TipoToken = "empresa") -> tuple[int, int]:
+def decodificar_token(token: str, tipo: TipoToken = "usuario") -> tuple[int, int]:
     """Devuelve (id del sujeto, versión del token), o lanza TokenInvalido.
 
     Un token de otro tipo también es inválido: el de un administrador no
-    sirve en la app de las empresas ni el de una empresa en /admin. Los
-    tokens emitidos antes de existir "tipo" son de empresa.
+    sirve en la app de las empresas ni el de un usuario en /admin. Los tokens
+    de antes de f010 (sin "tipo" o con tipo "empresa") ya no sirven: su "sub"
+    era el id de la empresa, no el del usuario.
     """
     try:
         payload = jwt.decode(token, get_settings().secret_key, algorithms=[ALGORITMO])
-        if payload.get("tipo", "empresa") != tipo:
+        if payload.get("tipo") != tipo:
             raise TokenInvalido()
         return int(payload["sub"]), int(payload["ver"])
     except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.crud import supplier as crud_supplier
-from app.dependency import get_db, get_empresa_actual
+from app.dependency import get_db, get_empresa_actual, get_empresa_admin
 from app.models.empresa import Empresa
 from app.schemas.comun import IdPath
 from app.schemas.supplier import (
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/suppliers", tags=["suppliers"])
 def crear_supplier(
     datos: SupplierCreate,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     return crud_supplier.crear(db, empresa.id, datos)
 
@@ -45,7 +45,7 @@ def actualizar_supplier(
     supplier_id: IdPath,
     datos: SupplierUpdate,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     return crud_supplier.actualizar(db, empresa.id, supplier_id, datos)
 
@@ -55,7 +55,7 @@ def actualizar_supplier_parcial(
     supplier_id: IdPath,
     datos: SupplierPatch,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     return crud_supplier.actualizar_parcial(db, empresa.id, supplier_id, datos)
 
@@ -64,6 +64,6 @@ def actualizar_supplier_parcial(
 def eliminar_supplier(
     supplier_id: IdPath,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     crud_supplier.eliminar(db, empresa.id, supplier_id)

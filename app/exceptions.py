@@ -19,7 +19,7 @@ class AppError(Exception):
 
 
 class UsuarioYaExiste(AppError):
-    """El usuario solicitado ya pertenece a otra empresa."""
+    """El nombre de usuario ya lo tiene otra persona (es único en todo el sistema)."""
 
     status_code = 409
 
@@ -81,6 +81,56 @@ class SinPermiso(AppError):
 
     def __init__(self):
         super().__init__("No tienes permiso sobre esta empresa")
+
+
+class SoloAdministradores(AppError):
+    """Un cajero intenta algo que solo puede hacer un administrador de la empresa (f010)."""
+
+    status_code = 403
+
+    def __init__(self):
+        super().__init__("Esta acción es solo para los administradores de la empresa")
+
+
+class UsuarioDesactivado(AppError):
+    """Contraseña correcta, pero el usuario está desactivado.
+
+    Solo se dice después de comprobar la contraseña: no revela qué usuarios existen.
+    """
+
+    status_code = 403
+
+    def __init__(self):
+        super().__init__("Tu usuario está desactivado. Habla con el administrador de tu empresa")
+
+
+class UsuarioNoEncontrado(AppError):
+    """No existe o es de otra empresa (no se revela cuál de los dos)."""
+
+    status_code = 404
+
+    def __init__(self):
+        super().__init__("Usuario no encontrado")
+
+
+class UltimoAdministrador(AppError):
+    """La empresa se quedaría sin ningún administrador activo."""
+
+    status_code = 409
+
+    def __init__(self):
+        super().__init__(
+            "La empresa debe tener al menos un administrador activo. Nombra otro antes de hacer este cambio"
+        )
+
+
+class RestablecerPropiaContrasena(AppError):
+    """Para su propia contraseña, el administrador usa "Cambiar contraseña" (pide la actual)."""
+
+    status_code = 409
+
+    def __init__(self):
+        super().__init__('Para cambiar tu propia contraseña usa "Cambiar contraseña"')
 
 
 class ProveedorNoEncontrado(AppError):

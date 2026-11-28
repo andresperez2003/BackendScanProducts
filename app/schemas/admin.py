@@ -59,6 +59,7 @@ class EmpresaAdminRead(BaseModel):
 
     id: int
     nombre: str
+    # Usuario del administrador principal (el primero): para reconocer a quién se habla.
     usuario: str
     plan: PlanRead
 

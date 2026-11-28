@@ -8,7 +8,8 @@ from app.database import Base
 from app.dependency import get_db
 from app.main import app
 from app.models.plan import Plan
-from app.security import crear_token
+from app.models.usuario import Usuario
+from app.security import crear_token, hashear_contrasena
 
 TEST_DB = "scanproducts_test"
 
@@ -78,12 +79,29 @@ def planes(db) -> dict[str, Plan]:
     return {"demo": por_nombre["Demo"], "basico": por_nombre["Básico"], "pro": por_nombre["Pro"]}
 
 
-def headers_de(empresa_id: int, version_token: int = 0) -> dict[str, str]:
-    """Headers con un token válido para la empresa indicada.
+def headers_de(usuario_id: int, version_token: int = 0) -> dict[str, str]:
+    """Headers con un token válido para el usuario indicado (f010: el token es del usuario).
 
-    Una empresa recién creada tiene version_token 0.
+    Un usuario recién creado tiene version_token 0.
     """
-    return {"Authorization": f"Bearer {crear_token(empresa_id, version_token)}"}
+    return {"Authorization": f"Bearer {crear_token(usuario_id, version_token)}"}
+
+
+def usuario_de(db, usuario: str) -> Usuario:
+    """El usuario por su nombre de login (ej. el administrador que creó el registro)."""
+    return db.scalar(select(Usuario).where(Usuario.usuario == usuario))
+
+
+def crear_usuario(db, empresa_id: int, usuario: str, rol: str = "cajero", contrasena: str = "clave-cajero-1", **extra) -> Usuario:
+    """Crea un usuario directo en la base (sin pasar por la API)."""
+    nuevo = Usuario(
+        empresa_id=empresa_id, nombre=extra.pop("nombre", usuario.title()), usuario=usuario,
+        contrasena=hashear_contrasena(contrasena), rol=rol, **extra,
+    )
+    db.add(nuevo)
+    db.commit()
+    db.refresh(nuevo)
+    return nuevo
 
 
 @pytest.fixture
@@ -97,19 +115,37 @@ def empresa_existente(client):
 
 
 @pytest.fixture
-def headers_auth(empresa_existente):
-    return headers_de(empresa_existente["id"])
+def admin_uno(db, empresa_existente) -> Usuario:
+    """El administrador que se creó al registrar "Empresa Uno"."""
+    return usuario_de(db, "empresa_uno")
 
 
 @pytest.fixture
-def headers_otra_empresa(client):
-    """Token de una segunda empresa, para probar que no ve datos ajenos."""
+def headers_auth(admin_uno):
+    """Token del administrador de "Empresa Uno"."""
+    return headers_de(admin_uno.id)
+
+
+@pytest.fixture
+def cajero(db, empresa_existente) -> Usuario:
+    """Un cajero de "Empresa Uno" (contraseña clave-cajero-1)."""
+    return crear_usuario(db, empresa_existente["id"], "cajero_uno")
+
+
+@pytest.fixture
+def headers_cajero(cajero):
+    return headers_de(cajero.id)
+
+
+@pytest.fixture
+def headers_otra_empresa(client, db):
+    """Token del administrador de una segunda empresa, para probar que no ve datos ajenos."""
     respuesta = client.post(
         "/empresas/",
         json={"nombre": "Empresa Ajena", "usuario": "empresa_ajena", "contrasena": "clave1234"},
     )
     assert respuesta.status_code == 201
-    return headers_de(respuesta.json()["id"])
+    return headers_de(usuario_de(db, "empresa_ajena").id)
 
 
 @pytest.fixture

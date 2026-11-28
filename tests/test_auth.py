@@ -32,7 +32,8 @@ def test_login_token_sirve_para_me(client, empresa_existente):
     respuesta = client.get(ME, headers={"Authorization": f"Bearer {token}"})
 
     assert respuesta.status_code == 200
-    assert respuesta.json() == empresa_existente
+    assert respuesta.json()["empresa"] == empresa_existente
+    assert respuesta.json()["usuario"]["usuario"] == "empresa_uno"
 
 
 def test_login_contrasena_incorrecta(client, empresa_existente):
@@ -192,14 +193,10 @@ def test_login_usuario_inexistente_tambien_se_bloquea(client):
     assert respuesta.status_code == 429
 
 
-def test_cambiar_usuario_mantiene_bloqueo(client, db, empresa_existente, headers_auth):
+def test_cambiar_usuario_mantiene_bloqueo(client, db, admin_uno, headers_auth):
     _fallar(client, "empresa_uno", 5)
 
-    client.patch(
-        f"/empresas/{empresa_existente['id']}",
-        json={"usuario": "nuevo_nombre"},
-        headers=headers_auth,
-    )
+    client.patch(f"/usuarios/{admin_uno.id}", json={"usuario": "nuevo_nombre"}, headers=headers_auth)
 
     assert _login(client, "nuevo_nombre", "secreta123").status_code == 429
 
@@ -239,7 +236,7 @@ def test_cambiar_contrasena_devuelve_token_nuevo(client, empresa_existente, head
     respuesta = client.get(ME, headers={"Authorization": f"Bearer {token}"})
 
     assert respuesta.status_code == 200
-    assert respuesta.json() == empresa_existente
+    assert respuesta.json()["empresa"] == empresa_existente
 
 
 def test_cambiar_contrasena_fallida_no_invalida_tokens(client, empresa_existente, headers_auth):
@@ -288,11 +285,28 @@ def test_cambiar_contrasena_fallos_bloquean_login(client, empresa_existente, hea
 # --- GET /auth/me ---
 
 
-def test_me_con_token(client, empresa_existente, headers_auth):
+def test_me_con_token(client, empresa_existente, admin_uno, headers_auth):
     respuesta = client.get(ME, headers=headers_auth)
 
     assert respuesta.status_code == 200
-    assert respuesta.json() == empresa_existente
+    cuerpo = respuesta.json()
+    assert cuerpo["empresa"] == empresa_existente
+    assert cuerpo["usuario"] | {"created_at": None} == {
+        "id": admin_uno.id,
+        "nombre": "empresa_uno",
+        "usuario": "empresa_uno",
+        "rol": "admin",
+        "activo": True,
+        "created_at": None,
+    }
+    assert "contrasena" not in cuerpo["usuario"]
+
+
+def test_me_de_un_cajero(client, empresa_existente, headers_cajero):
+    cuerpo = client.get(ME, headers=headers_cajero).json()
+
+    assert cuerpo["usuario"]["rol"] == "cajero"
+    assert cuerpo["empresa"] == empresa_existente
 
 
 def test_me_sin_token(client):

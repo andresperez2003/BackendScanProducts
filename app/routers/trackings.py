@@ -4,7 +4,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.crud import plan as crud_plan
 from app.crud import tracking as crud_tracking
-from app.dependency import get_db, get_empresa_actual
+from app.dependency import get_db, get_empresa_actual, get_empresa_admin
 from app.models.empresa import Empresa
 from app.schemas.comun import IdPath, IdQuery
 from app.services.extraccion import extraer_datos
@@ -88,7 +88,7 @@ def actualizar_tracking(
     tracking_id: IdPath,
     datos: TrackingUpdate,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     return crud_tracking.actualizar(db, empresa.id, tracking_id, datos)
 
@@ -98,7 +98,7 @@ def actualizar_tracking_parcial(
     tracking_id: IdPath,
     datos: TrackingPatch,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     return crud_tracking.actualizar_parcial(db, empresa.id, tracking_id, datos)
 
@@ -107,6 +107,6 @@ def actualizar_tracking_parcial(
 def eliminar_tracking(
     tracking_id: IdPath,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     crud_tracking.eliminar(db, empresa.id, tracking_id)

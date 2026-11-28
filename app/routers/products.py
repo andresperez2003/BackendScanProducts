@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.crud import product as crud_product
-from app.dependency import get_db, get_empresa_actual
+from app.dependency import get_db, get_empresa_actual, get_empresa_admin
 from app.models.empresa import Empresa
 from app.schemas.comun import IdPath, IdQuery
 from app.schemas.product import (
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/products", tags=["products"])
 def crear_product(
     datos: ProductCreate,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     return crud_product.crear(db, empresa.id, datos)
 
@@ -48,7 +48,7 @@ def actualizar_product(
     product_id: IdPath,
     datos: ProductUpdate,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     return crud_product.actualizar(db, empresa.id, product_id, datos)
 
@@ -58,7 +58,7 @@ def actualizar_product_parcial(
     product_id: IdPath,
     datos: ProductPatch,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     return crud_product.actualizar_parcial(db, empresa.id, product_id, datos)
 
@@ -67,6 +67,6 @@ def actualizar_product_parcial(
 def eliminar_product(
     product_id: IdPath,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual),
+    empresa: Empresa = Depends(get_empresa_admin),
 ):
     crud_product.eliminar(db, empresa.id, product_id)

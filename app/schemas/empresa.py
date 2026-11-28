@@ -12,26 +12,26 @@ Usuario = Annotated[str, Field(min_length=1, max_length=USUARIO_MAX)]
 Contrasena = Annotated[str, Field(min_length=CONTRASENA_MIN, max_length=CONTRASENA_MAX)]
 
 
-class EmpresaBase(BaseModel):
+class EmpresaCreate(BaseModel):
+    """Registro público: crea la empresa y su primer usuario administrador."""
+
     nombre: Nombre
     usuario: Usuario
-
-
-class EmpresaCreate(EmpresaBase):
     contrasena: Contrasena
 
 
-class EmpresaUpdate(EmpresaBase):
-    # forbid: si alguien manda "contrasena" recibe 422 en vez de que se
-    # ignore en silencio. La contraseña solo se cambia en /auth/cambiar-contrasena.
+class EmpresaUpdate(BaseModel):
+    # forbid: el usuario y la contraseña ya no son de la empresa sino de cada
+    # usuario (f010): mandarlos aquí da 422 en vez de ignorarse en silencio.
     model_config = ConfigDict(extra="forbid")
+
+    nombre: Nombre
 
 
 class EmpresaPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     nombre: Nombre | None = None
-    usuario: Usuario | None = None
 
 
 class CambioContrasena(BaseModel):
@@ -39,7 +39,8 @@ class CambioContrasena(BaseModel):
     contrasena_nueva: Contrasena
 
 
-class EmpresaRead(EmpresaBase):
+class EmpresaRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    nombre: str

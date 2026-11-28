@@ -7,7 +7,7 @@ usuario no se bloqueen entre sí.
 
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import Date, cast, func, or_, select
+from sqlalchemy import Date, cast, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -26,6 +26,7 @@ from app.models.administrador import Administrador
 from app.models.empresa import Empresa
 from app.models.lectura_foto import LecturaFoto
 from app.models.plan import Plan
+from app.models.usuario import Usuario
 from app.schemas.admin import (
     ADMIN_USUARIO_MAX,
     ConsumoDia,
@@ -95,16 +96,16 @@ def cambiar_contrasena(
 
 def listar_empresas(db: Session, buscar: str | None = None) -> list[EmpresaAdminRead]:
     """Todas las empresas con su plan y consumo, por nombre. `buscar` filtra
-    por nombre o usuario (sin importar mayúsculas)."""
+    por el nombre de la empresa o el de cualquiera de sus usuarios (sin importar mayúsculas)."""
     consulta = select(Empresa).options(joinedload(Empresa.plan)).order_by(func.lower(Empresa.nombre), Empresa.id)
     if buscar and buscar.strip():
         patron = f"%{_escapar_like(buscar.strip())}%"
-        consulta = consulta.where(
-            or_(Empresa.nombre.ilike(patron, escape="\\"), Empresa.usuario.ilike(patron, escape="\\"))
-        )
+        de_un_usuario = exists().where(Usuario.empresa_id == Empresa.id, Usuario.usuario.ilike(patron, escape="\\"))
+        consulta = consulta.where(or_(Empresa.nombre.ilike(patron, escape="\\"), de_un_usuario))
     empresas = list(db.scalars(consulta))
     usadas = crud_plan.usadas_por_empresa(db, empresas)
-    return [_empresa_admin(db, e, usadas.get(e.id, 0)) for e in empresas]
+    principales = _administradores_principales(db, [e.id for e in empresas])
+    return [_empresa_admin(db, e, usadas.get(e.id, 0), principales.get(e.id)) for e in empresas]
 
 
 def obtener_empresa(db: Session, empresa_id: int) -> EmpresaAdminRead:
@@ -143,11 +144,28 @@ def consumo(db: Session, empresa_id: int, dias: int) -> ConsumoRead:
     return ConsumoRead(empresa_id=empresa_id, desde=desde, total=sum(por_fecha.values()), por_dia=por_dia)
 
 
-def _empresa_admin(db: Session, empresa: Empresa, usadas: int | None = None) -> EmpresaAdminRead:
+def _administradores_principales(db: Session, empresa_ids: list[int]) -> dict[int, str]:
+    """Usuario del primer administrador de cada empresa (el que la registró, si sigue siéndolo)."""
+    filas = db.execute(
+        select(Usuario.empresa_id, Usuario.usuario)
+        .where(Usuario.empresa_id.in_(empresa_ids), Usuario.rol == "admin")
+        .order_by(Usuario.empresa_id, Usuario.id)
+    )
+    principales: dict[int, str] = {}
+    for empresa_id, usuario in filas:
+        principales.setdefault(empresa_id, usuario)
+    return principales
+
+
+def _empresa_admin(
+    db: Session, empresa: Empresa, usadas: int | None = None, usuario: str | None = None
+) -> EmpresaAdminRead:
+    if usuario is None:
+        usuario = _administradores_principales(db, [empresa.id]).get(empresa.id, "")
     return EmpresaAdminRead(
         id=empresa.id,
         nombre=empresa.nombre,
-        usuario=empresa.usuario,
+        usuario=usuario,
         plan=crud_plan.estado(db, empresa, usadas),
     )
 

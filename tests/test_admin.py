@@ -253,7 +253,7 @@ def test_consumo_por_dia(client, db, headers_admin, empresa_existente, headers_o
     _gastar(db, empresa_existente["id"], 2, cuando=ahora)
     _gastar(db, empresa_existente["id"], 3, cuando=ahora - timedelta(days=2))
     _gastar(db, empresa_existente["id"], 4, cuando=ahora - timedelta(days=10))  # fuera de los 7 días
-    otra = db.scalar(select(Empresa).where(Empresa.usuario == "empresa_ajena"))
+    otra = db.scalar(select(Empresa).where(Empresa.nombre == "Empresa Ajena"))
     _gastar(db, otra.id, 5, cuando=ahora)
 
     consumo = client.get(

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.crud import empresa as crud_empresa
-from app.dependency import get_db, get_empresa_actual
+from app.dependency import get_db, get_empresa_actual, get_empresa_admin
 from app.exceptions import SinPermiso
 from app.models.empresa import Empresa
 from app.schemas.comun import IdPath
@@ -24,10 +24,11 @@ def _verificar_propia(empresa_id: int, empresa_actual: Empresa) -> None:
 
 @router.post("/", response_model=EmpresaRead, status_code=201)
 def crear_empresa(datos: EmpresaCreate, db: Session = Depends(get_db)):
+    """Registro público: crea la empresa y su primer usuario (administrador)."""
     return crud_empresa.crear(db, datos)
 
 
-# No hay listado de empresas: exponía el "usuario" (nombre de login) de todas,
+# No hay listado de empresas: exponía los nombres de login de todas,
 # lo que permitía bloquear cuentas o probar contraseñas comunes en todas.
 
 
@@ -44,7 +45,7 @@ def actualizar_empresa(
     empresa_id: IdPath,
     datos: EmpresaUpdate,
     db: Session = Depends(get_db),
-    empresa_actual: Empresa = Depends(get_empresa_actual),
+    empresa_actual: Empresa = Depends(get_empresa_admin),
 ):
     _verificar_propia(empresa_id, empresa_actual)
     empresa = crud_empresa.actualizar(db, empresa_id, datos)
@@ -58,7 +59,7 @@ def actualizar_empresa_parcial(
     empresa_id: IdPath,
     datos: EmpresaPatch,
     db: Session = Depends(get_db),
-    empresa_actual: Empresa = Depends(get_empresa_actual),
+    empresa_actual: Empresa = Depends(get_empresa_admin),
 ):
     _verificar_propia(empresa_id, empresa_actual)
     empresa = crud_empresa.actualizar_parcial(db, empresa_id, datos)
@@ -71,7 +72,7 @@ def actualizar_empresa_parcial(
 def eliminar_empresa(
     empresa_id: IdPath,
     db: Session = Depends(get_db),
-    empresa_actual: Empresa = Depends(get_empresa_actual),
+    empresa_actual: Empresa = Depends(get_empresa_admin),
 ):
     _verificar_propia(empresa_id, empresa_actual)
     if not crud_empresa.eliminar(db, empresa_id):
