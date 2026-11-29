@@ -7,6 +7,7 @@ Al agregar endpoints nuevos (f011 en adelante), se agregan aquí.
 
 import pytest
 
+from app.models.cliente import Cliente
 from app.models.product import Product
 from app.models.supplier import Supplier
 from app.models.tracking import Tracking
@@ -15,7 +16,16 @@ MENSAJE = "Esta acción es solo para los administradores de la empresa"
 
 
 @pytest.fixture
-def ids(empresa_existente, admin_uno, cajero, supplier, product, tracking):
+def cliente_uno(client, headers_auth):
+    """Un cliente de "Empresa Uno" (f013). Pasaporte: _armar convierte a int los textos de solo dígitos."""
+    cuerpo = {"tipo_documento": "PAS", "numero_documento": "AB123", "nombre": "Cliente Uno"}
+    respuesta = client.post("/clientes/", json=cuerpo, headers=headers_auth)
+    assert respuesta.status_code == 201
+    return respuesta.json()
+
+
+@pytest.fixture
+def ids(empresa_existente, admin_uno, cajero, supplier, product, tracking, cliente_uno):
     """Ids de los recursos de "Empresa Uno" que se usan en las rutas."""
     return {
         "empresa": empresa_existente["id"],
@@ -24,6 +34,7 @@ def ids(empresa_existente, admin_uno, cajero, supplier, product, tracking):
         "supplier": supplier["id"],
         "product": product["id"],
         "tracking": tracking["id"],
+        "cliente": cliente_uno["id"],
     }
 
 
@@ -51,6 +62,9 @@ SOLO_ADMIN = [
     ("PUT", "/usuarios/{cajero}", {"nombre": "Yo", "usuario": "cajero_uno", "rol": "admin", "activo": True}),
     ("PATCH", "/usuarios/{cajero}", {"rol": "admin"}),
     ("POST", "/usuarios/{admin}/restablecer-contrasena", {"contrasena_nueva": "hackeada-1"}),
+    # f013: el cajero no desactiva ni elimina clientes.
+    ("PATCH", "/clientes/{cliente}", {"activo": False}),
+    ("DELETE", "/clientes/{cliente}", None),
 ]
 
 # (método, ruta, cuerpo, status) que el cajero SÍ puede usar.
@@ -66,6 +80,12 @@ PERMITIDO = [
     ("GET", "/trackings/{tracking}", None, 200),
     ("POST", "/trackings/", {"batch": "CAJ-1", "due_date": "2027-01-01", "product_id": "{product}", "quantity": 3}, 201),
     ("GET", "/inventario/movimientos", None, 200),
+    # f013: el cajero crea, edita y busca clientes.
+    ("GET", "/clientes/", None, 200),
+    ("GET", "/clientes/{cliente}", None, 200),
+    ("POST", "/clientes/", {"tipo_documento": "PAS", "numero_documento": "CAJ99", "nombre": "Nuevo"}, 201),
+    ("PUT", "/clientes/{cliente}", {"tipo_documento": "PAS", "numero_documento": "AB123", "nombre": "Cambio"}, 200),
+    ("PATCH", "/clientes/{cliente}", {"telefono": "300 123 4567"}, 200),
 ]
 
 
@@ -123,6 +143,7 @@ def test_lo_que_el_cajero_no_puede_no_cambia_nada(client, db, ids, headers_cajer
     assert db.get(Tracking, ids["tracking"]).batch == "L-001"
     assert db.get(Tracking, ids["tracking"]).quantity == 10
     assert db.query(Supplier).count() == 1
+    assert db.get(Cliente, ids["cliente"]).activo is True
 
 
 def test_el_cajero_puede_leer_fotos(client, headers_cajero):

@@ -227,6 +227,40 @@ class LoteConMovimientos(AppError):
         )
 
 
+class ClienteNoEncontrado(AppError):
+    """No existe o pertenece a otra empresa (no se revela cuál de los dos)."""
+
+    status_code = 404
+
+    def __init__(self):
+        super().__init__("Cliente no encontrado")
+
+
+class DocumentoDuplicado(AppError):
+    """Otro cliente de la empresa ya tiene ese número de documento (f013)."""
+
+    status_code = 409
+
+    def __init__(self, numero: str):
+        self.numero = numero
+        super().__init__(f"Ya hay un cliente con el documento {numero}")
+
+
+class DocumentoInvalido(AppError):
+    """El número no tiene la forma del tipo de documento (f013)."""
+
+    status_code = 422
+
+
+class ConsumidorFinalProtegido(AppError):
+    """El "Consumidor final" de la empresa no se edita ni se elimina (f013)."""
+
+    status_code = 409
+
+    def __init__(self):
+        super().__init__('El cliente "Consumidor final" no se puede editar ni eliminar')
+
+
 class LoteDuplicado(AppError):
     """El producto ya tiene un seguimiento con ese número de lote."""
 

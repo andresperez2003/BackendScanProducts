@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.crud import plan as crud_plan
 from app.crud import usuario as crud_usuario
 from app.exceptions import IvaSinPorcentaje, UsuarioYaExiste
+from app.models.cliente import consumidor_final
 from app.models.empresa import Empresa
 from app.schemas.empresa import EmpresaCreate, EmpresaPatch, EmpresaUpdate
 
@@ -16,6 +17,10 @@ def crear(db: Session, datos: EmpresaCreate) -> Empresa:
     db.add(empresa)
     # El nombre de la persona empieza siendo su usuario; se cambia en /usuarios.
     db.add(crud_usuario.nuevo(empresa, datos.usuario, datos.usuario, datos.contrasena, "admin"))
+    # f013: toda empresa tiene su cliente "Consumidor final" para las ventas sin datos.
+    final = consumidor_final()
+    final.empresa = empresa
+    db.add(final)
     try:
         db.commit()
     except IntegrityError:

@@ -1,4 +1,5 @@
 from app.models.administrador import Administrador
+from app.models.cliente import Cliente
 from app.models.empresa import Empresa
 from app.models.intento_login import IntentoLogin
 from app.models.lectura_foto import LecturaFoto
@@ -11,6 +12,7 @@ from app.models.usuario import Usuario
 
 __all__ = [
     "Administrador",
+    "Cliente",
     "Empresa",
     "IntentoLogin",
     "LecturaFoto",

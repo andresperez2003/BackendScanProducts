@@ -2,7 +2,7 @@
 
 Crea la base "scanproducts_migraciones", la lleva hasta antes de cada cambio,
 mete datos como estaban entonces y comprueba la subida y la bajada:
-empresas a usuarios (f010), precios e IVA (f011) y stock por lote (f012).
+empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012) y clientes (f013).
 """
 
 import pytest
@@ -22,6 +22,7 @@ ANTES_DE_F010 = "d8a2c5e91f37"
 F010 = "e4b7a1c9d2f0"
 F011 = "f1c3a5e7b9d2"
 F012 = "a2d4f6b8c0e1"
+F013 = "b3e5a7c9d1f2"
 
 
 def _url(nombre_db: str) -> str:
@@ -278,6 +279,42 @@ def test_bajar_f012_quita_la_cantidad_y_el_historial(alembic_cfg):
     assert "quantity" not in {c["name"] for c in inspect(engine).get_columns("trackings")}
     with engine.connect() as conn:
         assert conn.scalar(text("SELECT count(*) FROM trackings")) == 1
+
+
+# --- f013: clientes ---
+
+
+def test_subir_f013_da_a_cada_empresa_su_consumidor_final(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+
+    command.upgrade(cfg, F013)
+
+    with engine.connect() as conn:
+        filas = conn.execute(
+            text(
+                "SELECT e.nombre, c.tipo_documento, c.numero_documento, c.nombre, c.es_consumidor_final, c.activo "
+                "FROM clientes c JOIN empresas e ON e.id = c.empresa_id ORDER BY e.id"
+            )
+        ).all()
+    assert filas == [
+        ("Acme", "CC", "222222222222", "Consumidor final", True, True),
+        ("Molino", "CC", "222222222222", "Consumidor final", True, True),
+    ]
+
+
+def test_bajar_f013_quita_los_clientes(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F013)
+
+    command.downgrade(cfg, F012)
+
+    assert not inspect(engine).has_table("clientes")
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM empresas")) == 2
 
 
 # --- Las migraciones y los modelos describen la misma base ---
