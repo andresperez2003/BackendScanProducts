@@ -197,6 +197,36 @@ class IvaSinPorcentaje(AppError):
         super().__init__("Para cobrar IVA hay que indicar el porcentaje")
 
 
+class StockInsuficiente(AppError):
+    """El movimiento dejaría el lote con cantidad negativa (f012)."""
+
+    status_code = 409
+
+    def __init__(self, disponible: int):
+        self.extra = {"disponible": disponible}
+        super().__init__(f"No hay suficiente stock en el lote: quedan {disponible}")
+
+
+class StockMaximo(AppError):
+    """El lote superaría la cantidad máxima que cabe en la base (f012)."""
+
+    status_code = 409
+
+    def __init__(self):
+        super().__init__("El lote superaría la cantidad máxima permitida")
+
+
+class LoteConMovimientos(AppError):
+    """Un lote con movimientos además de su entrada no se borra: se ajusta a 0 (f012)."""
+
+    status_code = 409
+
+    def __init__(self):
+        super().__init__(
+            "El lote tiene movimientos de inventario: ajusta su cantidad a 0 en vez de eliminarlo"
+        )
+
+
 class LoteDuplicado(AppError):
     """El producto ya tiene un seguimiento con ese número de lote."""
 

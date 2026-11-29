@@ -6,8 +6,16 @@ URL = "/trackings/"
 
 
 def _datos(product_id, **cambios):
-    datos = {"batch": "Q-100", "due_date": "2027-01-15", "product_id": product_id}
+    """Para crear: con la cantidad que entra (f012)."""
+    datos = {"batch": "Q-100", "due_date": "2027-01-15", "product_id": product_id, "quantity": 5}
     return datos | cambios
+
+
+def _datos_put(product_id, **cambios):
+    """Para PUT: sin cantidad, que solo cambia con un ajuste."""
+    datos = _datos(product_id, **cambios)
+    del datos["quantity"]
+    return datos
 
 
 def _crear_producto(client, headers, supplier_id, name="Queso"):
@@ -89,11 +97,11 @@ def test_crear_tracking_falta_campo(client, headers_auth, product, campo):
     assert client.post(URL, json=datos, headers=headers_auth).status_code == 422
 
 
-def test_crear_tracking_ya_no_tiene_cantidad(client, headers_auth, product):
-    """La cantidad se quitó del seguimiento: si llega, se ignora."""
-    cuerpo = client.post(URL, json=_datos(product["id"]) | {"quantity": 5}, headers=headers_auth).json()
+def test_crear_tracking_devuelve_su_cantidad(client, headers_auth, product):
+    """f012: la cantidad volvió al seguimiento (se había quitado el 8 oct 2026)."""
+    cuerpo = client.post(URL, json=_datos(product["id"], quantity=7), headers=headers_auth).json()
 
-    assert "quantity" not in cuerpo
+    assert cuerpo["quantity"] == 7
 
 
 def test_crear_tracking_lote_duplicado(client, headers_auth, product, tracking):
@@ -187,7 +195,7 @@ def test_obtener_tracking_de_otra_empresa(client, tracking, headers_otra_empresa
 
 @pytest.mark.parametrize("metodo", ["get", "put", "patch", "delete"])
 def test_tracking_id_fuera_de_rango(client, headers_auth, product, metodo):
-    kwargs = {"json": _datos(product["id"])} if metodo in ("put", "patch") else {}
+    kwargs = {"json": _datos_put(product["id"])} if metodo in ("put", "patch") else {}
 
     respuesta = getattr(client, metodo)(f"{URL}99999999999", headers=headers_auth, **kwargs)
 
@@ -198,7 +206,7 @@ def test_tracking_id_fuera_de_rango(client, headers_auth, product, metodo):
 
 
 def test_actualizar_tracking(client, headers_auth, tracking):
-    nuevos = _datos(tracking["product_id"], batch="L-002", due_date=None)
+    nuevos = _datos_put(tracking["product_id"], batch="L-002", due_date=None)
 
     respuesta = client.put(f"{URL}{tracking['id']}", json=nuevos, headers=headers_auth)
 
@@ -212,7 +220,7 @@ def test_actualizar_tracking_cambiar_producto(client, headers_auth, supplier, tr
     otro = _crear_producto(client, headers_auth, supplier["id"], name="Kumis")
 
     respuesta = client.put(
-        f"{URL}{tracking['id']}", json=_datos(otro["id"], batch="L-001"), headers=headers_auth
+        f"{URL}{tracking['id']}", json=_datos_put(otro["id"], batch="L-001"), headers=headers_auth
     )
 
     assert respuesta.status_code == 200
@@ -223,7 +231,7 @@ def test_actualizar_tracking_lote_duplicado(client, headers_auth, product, track
     otro = client.post(URL, json=_datos(product["id"], batch="L-002"), headers=headers_auth).json()
 
     respuesta = client.put(
-        f"{URL}{otro['id']}", json=_datos(product["id"], batch="L-001"), headers=headers_auth
+        f"{URL}{otro['id']}", json=_datos_put(product["id"], batch="L-001"), headers=headers_auth
     )
 
     assert respuesta.status_code == 409
@@ -238,7 +246,7 @@ def test_actualizar_tracking_falta_campo(client, headers_auth, tracking):
 
 def test_actualizar_tracking_de_otra_empresa(client, tracking, headers_otra_empresa):
     respuesta = client.put(
-        f"{URL}{tracking['id']}", json=_datos(tracking["product_id"]), headers=headers_otra_empresa
+        f"{URL}{tracking['id']}", json=_datos_put(tracking["product_id"]), headers=headers_otra_empresa
     )
 
     assert respuesta.status_code == 404

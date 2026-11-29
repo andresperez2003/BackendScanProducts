@@ -44,6 +44,7 @@ SOLO_ADMIN = [
     ("PUT", "/trackings/{tracking}", {"batch": "X-1", "due_date": None, "product_id": "{product}"}),
     ("PATCH", "/trackings/{tracking}", {"batch": "X-1"}),
     ("DELETE", "/trackings/{tracking}", None),
+    ("POST", "/trackings/{tracking}/ajustes", {"cantidad": 5, "motivo": "Conteo"}),
     ("GET", "/usuarios/", None),
     ("POST", "/usuarios/", {"nombre": "Yo", "usuario": "yo_admin", "contrasena": "clave-1234", "rol": "admin"}),
     ("GET", "/usuarios/{admin}", None),
@@ -63,7 +64,8 @@ PERMITIDO = [
     ("GET", "/products/{product}", None, 200),
     ("GET", "/trackings/", None, 200),
     ("GET", "/trackings/{tracking}", None, 200),
-    ("POST", "/trackings/", {"batch": "CAJ-1", "due_date": "2027-01-01", "product_id": "{product}"}, 201),
+    ("POST", "/trackings/", {"batch": "CAJ-1", "due_date": "2027-01-01", "product_id": "{product}", "quantity": 3}, 201),
+    ("GET", "/inventario/movimientos", None, 200),
 ]
 
 
@@ -119,6 +121,7 @@ def test_lo_que_el_cajero_no_puede_no_cambia_nada(client, db, ids, headers_cajer
     assert db.get(Supplier, ids["supplier"]).name == "Proveedor Uno"
     assert db.get(Product, ids["product"]).name == "Leche"
     assert db.get(Tracking, ids["tracking"]).batch == "L-001"
+    assert db.get(Tracking, ids["tracking"]).quantity == 10
     assert db.query(Supplier).count() == 1
 
 

@@ -170,7 +170,7 @@ def product(client, headers_auth, supplier):
 def tracking(client, headers_auth, product):
     respuesta = client.post(
         "/trackings/",
-        json={"batch": "L-001", "due_date": "2026-12-31", "product_id": product["id"]},
+        json={"batch": "L-001", "due_date": "2026-12-31", "product_id": product["id"], "quantity": 10},
         headers=headers_auth,
     )
     assert respuesta.status_code == 201

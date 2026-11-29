@@ -2,7 +2,7 @@
 
 Crea la base "scanproducts_migraciones", la lleva hasta antes de cada cambio,
 mete datos como estaban entonces y comprueba la subida y la bajada:
-empresas a usuarios (f010) y precios e IVA (f011).
+empresas a usuarios (f010), precios e IVA (f011) y stock por lote (f012).
 """
 
 import pytest
@@ -21,6 +21,7 @@ MIG_DB = "scanproducts_migraciones"
 ANTES_DE_F010 = "d8a2c5e91f37"
 F010 = "e4b7a1c9d2f0"
 F011 = "f1c3a5e7b9d2"
+F012 = "a2d4f6b8c0e1"
 
 
 def _url(nombre_db: str) -> str:
@@ -215,6 +216,68 @@ def test_bajar_f011_quita_las_columnas_y_conserva_los_productos(alembic_cfg):
     assert not {"iva_activo", "iva_porcentaje", "iva_todos"} & columnas
     with engine.connect() as conn:
         assert conn.scalar(text("SELECT count(*) FROM products")) == 2
+
+
+# --- f012: stock por lote ---
+
+
+def _lote_de_antes(engine) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO trackings (batch, product_id, empresa_id) "
+                "SELECT 'L-VIEJO', id, empresa_id FROM products WHERE name = 'Leche'"
+            )
+        )
+
+
+def test_subir_f012_deja_los_lotes_en_cero_y_sin_movimientos(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F010)
+    _producto_de_antes(engine)
+    command.upgrade(cfg, F011)
+    _lote_de_antes(engine)
+
+    command.upgrade(cfg, F012)
+
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT batch, quantity FROM trackings")).all() == [("L-VIEJO", 0)]
+        assert conn.scalar(text("SELECT count(*) FROM movimientos_inventario")) == 0
+
+
+def test_f012_la_base_frena_cantidades_negativas(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F010)
+    _producto_de_antes(engine)
+    command.upgrade(cfg, F011)
+    _lote_de_antes(engine)
+    command.upgrade(cfg, F012)
+
+    with engine.begin() as conn:
+        with pytest.raises(Exception, match="ck_trackings_quantity"):
+            conn.execute(text("UPDATE trackings SET quantity = -1"))
+
+
+def test_bajar_f012_quita_la_cantidad_y_el_historial(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F010)
+    _producto_de_antes(engine)
+    command.upgrade(cfg, F011)
+    _lote_de_antes(engine)
+    command.upgrade(cfg, F012)
+
+    command.downgrade(cfg, F011)
+
+    assert not inspect(engine).has_table("movimientos_inventario")
+    assert "quantity" not in {c["name"] for c in inspect(engine).get_columns("trackings")}
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM trackings")) == 1
 
 
 # --- Las migraciones y los modelos describen la misma base ---

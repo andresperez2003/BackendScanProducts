@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -13,15 +13,34 @@ class TrackingBase(BaseModel):
     product_id: Id
 
 
+# Unidades por movimiento (f012). Enteras: no se vende por peso.
+CANTIDAD_MAX = 1_000_000
+Cantidad = Annotated[int, Field(ge=0, le=CANTIDAD_MAX)]
+
+
 class TrackingCreate(TrackingBase):
+    # Unidades que entran con el lote: se registra como movimiento de entrada.
+    quantity: Cantidad
+
+
+class _SinCantidad(BaseModel):
+    """La cantidad solo cambia con un ajuste (POST /trackings/{id}/ajustes)."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _rechazar_cantidad(cls, datos):
+        if isinstance(datos, dict) and "quantity" in datos:
+            raise ValueError(
+                "La cantidad no se edita: registra un ajuste en /trackings/{id}/ajustes"
+            )
+        return datos
+
+
+class TrackingUpdate(_SinCantidad, TrackingBase):
     pass
 
 
-class TrackingUpdate(TrackingBase):
-    pass
-
-
-class TrackingPatch(BaseModel):
+class TrackingPatch(_SinCantidad):
     """Solo se modifican los campos enviados.
 
     `due_date` acepta null para borrarla; en los campos obligatorios null no
@@ -54,6 +73,7 @@ class TrackingRead(TrackingBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    quantity: int
     created_at: datetime
     # Solo lectura: vienen del producto, así el cliente no tiene que buscarlos aparte.
     product: ProductoResumen

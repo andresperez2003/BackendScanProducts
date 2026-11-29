@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.exceptions import registrar_manejadores
-from app.routers import admin, auth, empresas, products, suppliers, trackings, usuarios
+from app.routers import admin, auth, empresas, inventario, products, suppliers, trackings, usuarios
 
 docs = get_settings().mostrar_docs
 app = FastAPI(
@@ -33,6 +33,7 @@ app.include_router(usuarios.router)
 app.include_router(suppliers.router)
 app.include_router(products.router)
 app.include_router(trackings.router)
+app.include_router(inventario.router)
 app.include_router(admin.router)
 
 

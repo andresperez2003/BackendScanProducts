@@ -84,6 +84,8 @@ class ProductRead(ProductBase):
     sku: str | None
     active: bool
     aplica_iva: bool
+    # Solo lectura (f012): la suma de las cantidades de sus lotes.
+    stock: int
     # Solo lectura: no está en ProductCreate/Update, así que el cliente no puede cambiarlos.
     created_at: datetime
 

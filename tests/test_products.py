@@ -12,7 +12,7 @@ URL = "/products/"
 
 
 # Lo que devuelve la API en los campos opcionales que no se mandan (f011).
-POR_DEFECTO = {"barcode": None, "sku": None, "cost": None, "active": True, "aplica_iva": True}
+POR_DEFECTO = {"barcode": None, "sku": None, "cost": None, "active": True, "aplica_iva": True, "stock": 0}
 
 
 def _datos(supplier_id, **cambios):
