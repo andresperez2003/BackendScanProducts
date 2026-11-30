@@ -5,7 +5,7 @@ en_camino y entregado, el pedido se deja en "confirmado" directo en la base.
 """
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.iva import iva_de
 from app.models.pedido import Pedido
@@ -56,7 +56,14 @@ def _producto(client, headers, supplier_id, name, price, unidades, **extra):
 
 
 def _dejar_en(db, pedido_id, estado):
-    db.get(Pedido, pedido_id).estado = estado
+    """Pone el pedido en ese estado directo en la base (para los que aún no tienen ruta, ej. f016)."""
+    pedido = db.get(Pedido, pedido_id)
+    pedido.estado = estado
+    if estado == "cancelado":
+        # f015: la base exige los datos de la cancelación.
+        pedido.motivo_cancelacion = "Prueba"
+        pedido.cancelado_por = pedido.usuario_id
+        pedido.cancelado_en = func.now()
     db.commit()
 
 
@@ -414,3 +421,142 @@ def test_id_fuera_de_rango(client, headers_auth, metodo):
     kwargs = {"json": _mostrador(1)} if metodo == "put" else {}
 
     assert getattr(client, metodo)(f"{URL}99999999999", headers=headers_auth, **kwargs).status_code == 422
+
+
+# --- f015 · p021: cancelar ---
+
+
+def _cancelar(client, headers, pedido_id, motivo="El cliente ya no lo quiere"):
+    return client.post(f"{URL}{pedido_id}/cancelar", json={"motivo": motivo}, headers=headers)
+
+
+def test_cancelar_un_borrador(client, headers_auth, admin_uno, leche):
+    pedido = _crear(client, headers_auth, _mostrador(leche["id"]))
+
+    respuesta = _cancelar(client, headers_auth, pedido["id"], "  El cliente se arrepintió  ")
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    assert cuerpo["estado"] == "cancelado"
+    assert cuerpo["motivo_cancelacion"] == "El cliente se arrepintió"
+    assert cuerpo["cancelador"]["id"] == admin_uno.id
+    assert cuerpo["cancelado_en"] is not None
+    ultimo = cuerpo["historial"][-1]
+    assert (ultimo["estado_anterior"], ultimo["estado_nuevo"], ultimo["nota"]) == ("borrador", "cancelado", "El cliente se arrepintió")
+
+
+def test_el_cancelado_sigue_en_la_lista_con_su_motivo(client, headers_auth, leche):
+    pedido = _crear(client, headers_auth, _mostrador(leche["id"]))
+    _cancelar(client, headers_auth, pedido["id"])
+
+    [cancelado] = client.get(URL, params={"estado": "cancelado"}, headers=headers_auth).json()
+
+    assert cancelado["id"] == pedido["id"]
+    assert cancelado["motivo_cancelacion"] == "El cliente ya no lo quiere"
+
+
+def test_los_no_cancelados_no_traen_datos_de_cancelacion(client, headers_auth, leche):
+    pedido = _crear(client, headers_auth, _mostrador(leche["id"]))
+
+    assert (pedido["motivo_cancelacion"], pedido["cancelador"], pedido["cancelado_en"]) == (None, None, None)
+
+
+@pytest.mark.parametrize("motivo", ["", "  ", "no", "x" * 201])
+def test_el_motivo_es_obligatorio(client, headers_auth, leche, motivo):
+    pedido = _crear(client, headers_auth, _mostrador(leche["id"]))
+
+    assert _cancelar(client, headers_auth, pedido["id"], motivo).status_code == 422
+    assert client.get(f"{URL}{pedido['id']}", headers=headers_auth).json()["estado"] == "borrador"
+
+
+def test_sin_cuerpo_da_422(client, headers_auth, leche):
+    pedido = _crear(client, headers_auth, _mostrador(leche["id"]))
+
+    assert client.post(f"{URL}{pedido['id']}/cancelar", headers=headers_auth).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "tipo, estado",
+    [("mostrador", "facturado"), ("domicilio", "confirmado"), ("domicilio", "en_camino"), ("domicilio", "entregado")],
+)
+def test_lo_facturado_no_se_cancela_se_anula_la_factura(client, headers_auth, db, leche, tipo, estado):
+    pedido = _crear(client, headers_auth, (_domicilio if tipo == "domicilio" else _mostrador)(leche["id"]))
+    _dejar_en(db, pedido["id"], estado)
+
+    respuesta = _cancelar(client, headers_auth, pedido["id"])
+
+    assert respuesta.status_code == 409
+    assert "anular la factura" in respuesta.json()["detail"]
+    db.expire_all()
+    assert db.get(Pedido, pedido["id"]).estado == estado
+
+
+def test_no_se_cancela_dos_veces(client, headers_auth, leche):
+    pedido = _crear(client, headers_auth, _mostrador(leche["id"]))
+    _cancelar(client, headers_auth, pedido["id"], "Primera vez")
+
+    respuesta = _cancelar(client, headers_auth, pedido["id"], "Segunda vez")
+
+    assert respuesta.status_code == 409
+    assert respuesta.json()["detail"] == "El pedido ya está cancelado"
+    cuerpo = client.get(f"{URL}{pedido['id']}", headers=headers_auth).json()
+    assert cuerpo["motivo_cancelacion"] == "Primera vez"
+    assert [h["estado_nuevo"] for h in cuerpo["historial"]] == ["borrador", "cancelado"]
+
+
+def test_un_cancelado_no_se_edita_ni_avanza(client, headers_auth, leche):
+    pedido = _crear(client, headers_auth, _domicilio(leche["id"]))
+    _cancelar(client, headers_auth, pedido["id"])
+
+    assert client.put(f"{URL}{pedido['id']}", json=_domicilio(leche["id"], 1), headers=headers_auth).status_code == 409
+    assert _estado(client, headers_auth, pedido["id"], "en_camino").status_code == 409
+
+
+def test_el_cajero_cancela_sus_propios_borradores(client, headers_cajero, cajero, leche):
+    pedido = _crear(client, headers_cajero, _mostrador(leche["id"]))
+
+    respuesta = _cancelar(client, headers_cajero, pedido["id"])
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["cancelador"]["id"] == cajero.id
+
+
+def test_el_cajero_no_cancela_los_de_otro(client, headers_auth, headers_cajero, db, leche):
+    pedido = _crear(client, headers_auth, _mostrador(leche["id"]))
+
+    respuesta = _cancelar(client, headers_cajero, pedido["id"])
+
+    assert respuesta.status_code == 403
+    assert respuesta.json()["detail"] == "Solo puedes cancelar los pedidos que tú creaste"
+    db.expire_all()
+    assert db.get(Pedido, pedido["id"]).estado == "borrador"
+
+
+def test_el_admin_cancela_el_borrador_de_un_cajero(client, headers_auth, headers_cajero, leche):
+    pedido = _crear(client, headers_cajero, _mostrador(leche["id"]))
+
+    assert _cancelar(client, headers_auth, pedido["id"]).status_code == 200
+
+
+def test_no_se_cancela_el_de_otra_empresa(client, headers_auth, headers_otra_empresa, leche):
+    pedido = _crear(client, headers_auth, _mostrador(leche["id"]))
+
+    assert _cancelar(client, headers_otra_empresa, pedido["id"]).status_code == 404
+
+
+def test_cancelar_no_toca_el_stock(client, headers_auth, leche):
+    """El borrador no reservó stock (f014): no hay nada que liberar."""
+    pedido = _crear(client, headers_auth, _mostrador(leche["id"], 4))
+
+    _cancelar(client, headers_auth, pedido["id"])
+
+    assert client.get(f"/products/{leche['id']}", headers=headers_auth).json()["stock"] == 10
+
+
+def test_la_base_exige_los_datos_de_la_cancelacion(client, headers_auth, db, leche):
+    pedido = _crear(client, headers_auth, _mostrador(leche["id"]))
+    fila = db.get(Pedido, pedido["id"])
+    fila.estado = "cancelado"
+
+    with pytest.raises(Exception, match="ck_pedidos_cancelacion"):
+        db.flush()

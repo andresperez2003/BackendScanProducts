@@ -66,6 +66,12 @@ class CambioEstado(BaseModel):
     estado: EstadoPedido
 
 
+class Cancelacion(BaseModel):
+    """POST /pedidos/{id}/cancelar (f015). El motivo queda en el pedido y en su historial."""
+
+    motivo: Annotated[str, AfterValidator(str.strip), Field(min_length=3, max_length=200)]
+
+
 class ProductoDelItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -123,6 +129,10 @@ class PedidoRead(BaseModel):
     telefono_contacto: str | None
     costo_envio: int
     notas: str | None
+    # f015: solo en los cancelados.
+    motivo_cancelacion: str | None
+    cancelador: UsuarioResumen | None
+    cancelado_en: datetime | None
     items: list[ItemPedidoRead]
     subtotal: int
     iva_total: int

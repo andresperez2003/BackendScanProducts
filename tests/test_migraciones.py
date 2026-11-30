@@ -2,7 +2,7 @@
 
 Crea la base "scanproducts_migraciones", la lleva hasta antes de cada cambio,
 mete datos como estaban entonces y comprueba la subida y la bajada:
-empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012), clientes (f013) y pedidos (f014).
+empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012), clientes (f013), pedidos (f014) y cancelar pedidos (f015).
 """
 
 import pytest
@@ -24,6 +24,7 @@ F011 = "f1c3a5e7b9d2"
 F012 = "a2d4f6b8c0e1"
 F013 = "b3e5a7c9d1f2"
 F014 = "c4f6b8d0e2a3"
+F015 = "d5a7c9e1f3b4"
 
 
 def _url(nombre_db: str) -> str:
@@ -355,6 +356,23 @@ def test_bajar_f014_quita_los_pedidos(alembic_cfg):
     for tabla in ("pedidos", "pedido_items", "pedido_historial"):
         assert not inspect(engine).has_table(tabla)
     assert inspect(engine).has_table("clientes")
+
+
+# --- f015: cancelar pedido ---
+
+
+def test_subir_y_bajar_f015(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F015)
+    columnas = {c["name"] for c in inspect(engine).get_columns("pedidos")}
+    assert {"motivo_cancelacion", "cancelado_por", "cancelado_en"} <= columnas
+
+    command.downgrade(cfg, F014)
+
+    columnas = {c["name"] for c in inspect(engine).get_columns("pedidos")}
+    assert not {"motivo_cancelacion", "cancelado_por", "cancelado_en"} & columnas
 
 
 # --- Las migraciones y los modelos describen la misma base ---

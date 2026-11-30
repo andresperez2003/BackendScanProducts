@@ -13,15 +13,18 @@ from app.crud import cliente as crud_cliente
 from app.crud import product as crud_product
 from app.exceptions import (
     ClienteInactivo,
+    PedidoNoCancelable,
     PedidoNoEditable,
     PedidoNoEncontrado,
     ProductoNoVendible,
+    SoloSusPedidos,
     TransicionInvalida,
 )
 from app.iva import porcentaje_aplicable
 from app.models.cliente import Cliente
 from app.models.empresa import Empresa
 from app.models.pedido import Pedido, PedidoHistorial, PedidoItem
+from app.models.usuario import Usuario
 from app.schemas.pedido import PedidoCreate, PedidoUpdate
 
 # Los cambios que se hacen con POST /pedidos/{id}/estado: (tipo, desde) → hasta.
@@ -190,6 +193,43 @@ def _vendible(db: Session, product, cantidad: int) -> None:
     if mensaje:
         db.rollback()
         raise ProductoNoVendible(mensaje, product.id)
+
+
+# ---------------------------------------------------------------- cancelar (f015)
+
+
+def cancelar(db: Session, empresa_id: int, pedido_id: int, usuario: Usuario, motivo: str) -> Pedido:
+    """Cancela un pedido en borrador, con su motivo. No se borra: sigue en la lista.
+
+    No hay stock que liberar: el borrador solo lo validó, no lo reservó (f014).
+    Lo facturado (incluido un domicilio confirmado o en camino) se anula con su factura (f021).
+    """
+    pedido = obtener(db, empresa_id, pedido_id, bloquear=True)
+    if pedido.estado != "borrador":
+        db.rollback()
+        raise PedidoNoCancelable(_por_que_no_se_cancela(pedido))
+    if not usuario.es_admin and pedido.usuario_id != usuario.id:
+        db.rollback()
+        raise SoloSusPedidos()
+    registrar_estado(pedido, "cancelado", usuario.id, nota=motivo)
+    pedido.motivo_cancelacion = motivo
+    pedido.cancelado_por = usuario.id
+    pedido.cancelado_en = func.now()
+    db.commit()
+    db.refresh(pedido)
+    return pedido
+
+
+def _por_que_no_se_cancela(pedido: Pedido) -> str:
+    if pedido.estado == "cancelado":
+        return "El pedido ya está cancelado"
+    if pedido.estado == "facturado" or pedido.tipo == "domicilio":
+        # Un domicilio confirmado, en camino o entregado ya está facturado (se factura al confirmar).
+        return (
+            f"El pedido está {ESTADOS_TEXTO[pedido.estado]} y ya tiene factura: "
+            "para deshacerlo hay que anular la factura (f021)"
+        )
+    return f"Un pedido {ESTADOS_TEXTO[pedido.estado]} no se puede cancelar"
 
 
 # ---------------------------------------------------------------- estados

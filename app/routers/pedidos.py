@@ -1,6 +1,7 @@
-"""Pedidos de mostrador y a domicilio (f014). Administradores y cajeros pueden todo esto.
+"""Pedidos de mostrador y a domicilio (f014). Administradores y cajeros pueden todo esto,
+salvo cancelar: el cajero solo cancela los borradores que él creó (f015).
 
-Facturar (y con eso confirmar un domicilio) llega con f016; cancelar, con f015.
+Facturar (y con eso confirmar un domicilio) llega con f016.
 """
 
 from datetime import datetime
@@ -15,6 +16,7 @@ from app.models.usuario import Usuario
 from app.schemas.comun import IdPath, IdQuery
 from app.schemas.pedido import (
     CambioEstado,
+    Cancelacion,
     EstadoPedido,
     PedidoCreate,
     PedidoDetalle,
@@ -84,3 +86,18 @@ def cambiar_estado_pedido(
 ):
     """Avanza un domicilio: confirmado → en_camino → entregado. 409 si se salta un estado."""
     return crud_pedido.cambiar_estado(db, usuario.empresa_id, pedido_id, usuario.id, datos.estado)
+
+
+@router.post("/{pedido_id}/cancelar", response_model=PedidoDetalle)
+def cancelar_pedido(
+    pedido_id: IdPath,
+    datos: Cancelacion,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_actual),
+):
+    """Cancela un pedido en borrador con su motivo (f015); no se borra.
+
+    409 si no está en borrador (lo facturado se anula con su factura, f021) o ya
+    está cancelado. 403 si un cajero intenta cancelar un pedido que no creó él.
+    """
+    return crud_pedido.cancelar(db, usuario.empresa_id, pedido_id, usuario, datos.motivo)

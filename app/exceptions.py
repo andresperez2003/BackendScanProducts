@@ -295,6 +295,21 @@ class ProductoNoVendible(AppError):
         super().__init__(mensaje)
 
 
+class PedidoNoCancelable(AppError):
+    """Solo se cancela un pedido en borrador (f015)."""
+
+    status_code = 409
+
+
+class SoloSusPedidos(AppError):
+    """El cajero solo cancela los borradores que él creó (f015)."""
+
+    status_code = 403
+
+    def __init__(self):
+        super().__init__("Solo puedes cancelar los pedidos que tú creaste")
+
+
 class ClienteInactivo(AppError):
     status_code = 409
 

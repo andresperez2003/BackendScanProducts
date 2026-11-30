@@ -40,6 +40,12 @@ class Pedido(Base):
             name="ck_pedidos_domicilio_entrega",
         ),
         CheckConstraint("tipo = 'domicilio' OR costo_envio = 0", name="ck_pedidos_envio_solo_domicilio"),
+        # f015: los datos de la cancelación están si y solo si el pedido está cancelado.
+        CheckConstraint(
+            "(estado = 'cancelado') = (motivo_cancelacion IS NOT NULL AND cancelado_por IS NOT NULL "
+            "AND cancelado_en IS NOT NULL)",
+            name="ck_pedidos_cancelacion",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -56,13 +62,18 @@ class Pedido(Base):
     telefono_contacto: Mapped[str | None] = mapped_column(String(20))
     costo_envio: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     notas: Mapped[str | None] = mapped_column(String(500))
+    # f015: también quedan en el historial; aquí para mostrarlos en la lista sin pedir cada detalle.
+    motivo_cancelacion: Mapped[str | None] = mapped_column(String(200))
+    cancelado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    cancelado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     cliente: Mapped[Cliente] = relationship(lazy="joined")
-    usuario: Mapped[Usuario] = relationship(lazy="joined")
+    usuario: Mapped[Usuario] = relationship(lazy="joined", foreign_keys=[usuario_id])
+    cancelador: Mapped[Usuario | None] = relationship(lazy="joined", foreign_keys=[cancelado_por])
     items: Mapped[list["PedidoItem"]] = relationship(
         back_populates="pedido",
         cascade="all, delete-orphan",
