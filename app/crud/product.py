@@ -6,10 +6,12 @@ from app.crud import supplier as crud_supplier
 from app.crud.busqueda import patron_contiene
 from app.exceptions import (
     CodigoBarrasDuplicado,
+    ProductoConPedidos,
     ProductoConSeguimientos,
     ProductoNoEncontrado,
     ProveedorNoEncontrado,
 )
+from app.models.pedido import PedidoItem
 from app.models.product import Product
 from app.models.tracking import Tracking
 from app.schemas.product import ProductCreate, ProductPatch, ProductUpdate
@@ -127,6 +129,9 @@ def eliminar(db: Session, empresa_id: int, product_id: int) -> None:
     product = obtener(db, empresa_id, product_id)
     if _tiene_seguimientos(db, product.id):
         raise ProductoConSeguimientos()
+    # f014: un producto que está en pedidos se desactiva en vez de eliminarse.
+    if db.scalar(select(PedidoItem.id).where(PedidoItem.product_id == product.id).limit(1)) is not None:
+        raise ProductoConPedidos()
     db.delete(product)
     try:
         db.commit()

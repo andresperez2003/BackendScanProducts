@@ -25,7 +25,16 @@ def cliente_uno(client, headers_auth):
 
 
 @pytest.fixture
-def ids(empresa_existente, admin_uno, cajero, supplier, product, tracking, cliente_uno):
+def pedido_uno(client, headers_auth, product, tracking):
+    """Un pedido en borrador de "Empresa Uno" (f014)."""
+    cuerpo = {"tipo": "mostrador", "items": [{"product_id": product["id"], "cantidad": 1}]}
+    respuesta = client.post("/pedidos/", json=cuerpo, headers=headers_auth)
+    assert respuesta.status_code == 201
+    return respuesta.json()
+
+
+@pytest.fixture
+def ids(empresa_existente, admin_uno, cajero, supplier, product, tracking, cliente_uno, pedido_uno):
     """Ids de los recursos de "Empresa Uno" que se usan en las rutas."""
     return {
         "empresa": empresa_existente["id"],
@@ -35,6 +44,7 @@ def ids(empresa_existente, admin_uno, cajero, supplier, product, tracking, clien
         "product": product["id"],
         "tracking": tracking["id"],
         "cliente": cliente_uno["id"],
+        "pedido": pedido_uno["id"],
     }
 
 
@@ -86,6 +96,12 @@ PERMITIDO = [
     ("POST", "/clientes/", {"tipo_documento": "PAS", "numero_documento": "CAJ99", "nombre": "Nuevo"}, 201),
     ("PUT", "/clientes/{cliente}", {"tipo_documento": "PAS", "numero_documento": "AB123", "nombre": "Cambio"}, 200),
     ("PATCH", "/clientes/{cliente}", {"telefono": "300 123 4567"}, 200),
+    # f014: el cajero crea pedidos, edita borradores y cambia estados (este, en borrador, da 409).
+    ("GET", "/pedidos/", None, 200),
+    ("GET", "/pedidos/{pedido}", None, 200),
+    ("POST", "/pedidos/", {"tipo": "mostrador", "items": [{"product_id": "{product}", "cantidad": 1}]}, 201),
+    ("PUT", "/pedidos/{pedido}", {"tipo": "mostrador", "items": [{"product_id": "{product}", "cantidad": 2}]}, 200),
+    ("POST", "/pedidos/{pedido}/estado", {"estado": "en_camino"}, 409),
 ]
 
 
@@ -96,7 +112,11 @@ def _armar(texto_o_cuerpo, ids):
     if isinstance(texto_o_cuerpo, str):
         texto = texto_o_cuerpo.format(**ids)
         return int(texto) if texto.isdigit() else texto
-    return {campo: _armar(valor, ids) if isinstance(valor, str) else valor for campo, valor in texto_o_cuerpo.items()}
+    if isinstance(texto_o_cuerpo, list):
+        return [_armar(valor, ids) for valor in texto_o_cuerpo]
+    if isinstance(texto_o_cuerpo, dict):
+        return {campo: _armar(valor, ids) for campo, valor in texto_o_cuerpo.items()}
+    return texto_o_cuerpo
 
 
 def _pedir(client, metodo, ruta, cuerpo, headers):

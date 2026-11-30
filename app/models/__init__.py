@@ -4,6 +4,7 @@ from app.models.empresa import Empresa
 from app.models.intento_login import IntentoLogin
 from app.models.lectura_foto import LecturaFoto
 from app.models.movimiento import MovimientoInventario
+from app.models.pedido import Pedido, PedidoHistorial, PedidoItem
 from app.models.plan import Plan
 from app.models.product import Product
 from app.models.supplier import Supplier
@@ -17,6 +18,9 @@ __all__ = [
     "IntentoLogin",
     "LecturaFoto",
     "MovimientoInventario",
+    "Pedido",
+    "PedidoHistorial",
+    "PedidoItem",
     "Plan",
     "Product",
     "Supplier",

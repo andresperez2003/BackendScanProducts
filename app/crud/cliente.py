@@ -4,12 +4,14 @@ from sqlalchemy.orm import Session
 
 from app.crud.busqueda import patron_contiene
 from app.exceptions import (
+    ClienteConPedidos,
     ClienteNoEncontrado,
     ConsumidorFinalProtegido,
     DocumentoDuplicado,
     DocumentoInvalido,
 )
 from app.models.cliente import Cliente
+from app.models.pedido import Pedido
 from app.schemas.cliente import (
     ClienteCreate,
     ClientePatch,
@@ -91,12 +93,19 @@ def _aplicar_cambios(db: Session, empresa_id: int, cliente_id: int, cambios: dic
 
 
 def eliminar(db: Session, empresa_id: int, cliente_id: int) -> None:
-    """Desde f016, uno con facturas no se elimina (se desactiva)."""
+    """Uno con pedidos (y por eso, con facturas) no se elimina: se desactiva."""
     cliente = obtener(db, empresa_id, cliente_id)
     if cliente.es_consumidor_final:
         raise ConsumidorFinalProtegido()
+    if db.scalar(select(Pedido.id).where(Pedido.cliente_id == cliente.id).limit(1)) is not None:
+        raise ClienteConPedidos()
     db.delete(cliente)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Otra petición le creó un pedido entre la verificación y el commit.
+        db.rollback()
+        raise ClienteConPedidos() from None
 
 
 def _verificar_documento_libre(db: Session, empresa_id: int, numero: str) -> None:

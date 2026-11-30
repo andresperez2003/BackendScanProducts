@@ -261,6 +261,75 @@ class ConsumidorFinalProtegido(AppError):
         super().__init__('El cliente "Consumidor final" no se puede editar ni eliminar')
 
 
+class PedidoNoEncontrado(AppError):
+    """No existe o pertenece a otra empresa (no se revela cuál de los dos)."""
+
+    status_code = 404
+
+    def __init__(self):
+        super().__init__("Pedido no encontrado")
+
+
+class PedidoNoEditable(AppError):
+    """Solo se edita un pedido en borrador (f014)."""
+
+    status_code = 409
+
+    def __init__(self, estado: str):
+        super().__init__(f"El pedido está {ESTADO_LEGIBLE.get(estado, estado)}: solo se edita en borrador")
+
+
+class TransicionInvalida(AppError):
+    """El pedido no puede pasar a ese estado desde el actual (f014)."""
+
+    status_code = 409
+
+
+class ProductoNoVendible(AppError):
+    """Inactivo, sin precio o sin stock suficiente: no se puede agregar al pedido (f014)."""
+
+    status_code = 409
+
+    def __init__(self, mensaje: str, product_id: int):
+        self.extra = {"product_id": product_id}
+        super().__init__(mensaje)
+
+
+class ClienteInactivo(AppError):
+    status_code = 409
+
+    def __init__(self, nombre: str):
+        super().__init__(f"El cliente {nombre} está desactivado: actívalo o elige otro")
+
+
+class ClienteConPedidos(AppError):
+    """Un cliente con pedidos no se elimina: se desactiva (f014)."""
+
+    status_code = 409
+
+    def __init__(self):
+        super().__init__("El cliente tiene pedidos: desactívalo en vez de eliminarlo")
+
+
+class ProductoConPedidos(AppError):
+    """Un producto que está en pedidos no se elimina: se desactiva (f014)."""
+
+    status_code = 409
+
+    def __init__(self):
+        super().__init__("El producto está en pedidos: desactívalo en vez de eliminarlo")
+
+
+ESTADO_LEGIBLE = {
+    "borrador": "en borrador",
+    "confirmado": "confirmado",
+    "en_camino": "en camino",
+    "entregado": "entregado",
+    "facturado": "facturado",
+    "cancelado": "cancelado",
+}
+
+
 class LoteDuplicado(AppError):
     """El producto ya tiene un seguimiento con ese número de lote."""
 

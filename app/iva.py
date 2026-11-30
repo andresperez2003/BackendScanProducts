@@ -16,3 +16,12 @@ def porcentaje_aplicable(empresa: Empresa, product: Product) -> int:
     if empresa.iva_todos or product.aplica_iva:
         return empresa.iva_porcentaje
     return 0
+
+
+def iva_de(base: int, porcentaje: int) -> int:
+    """IVA en pesos enteros de una base, redondeado al peso más cercano (0,5 sube).
+
+    Se calcula por ítem (precio × cantidad) y el total es la suma de los ítems,
+    así nunca hay diferencias entre el detalle y el total.
+    """
+    return (base * porcentaje + 50) // 100

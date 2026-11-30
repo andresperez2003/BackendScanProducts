@@ -2,7 +2,7 @@
 
 Crea la base "scanproducts_migraciones", la lleva hasta antes de cada cambio,
 mete datos como estaban entonces y comprueba la subida y la bajada:
-empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012) y clientes (f013).
+empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012), clientes (f013) y pedidos (f014).
 """
 
 import pytest
@@ -23,6 +23,7 @@ F010 = "e4b7a1c9d2f0"
 F011 = "f1c3a5e7b9d2"
 F012 = "a2d4f6b8c0e1"
 F013 = "b3e5a7c9d1f2"
+F014 = "c4f6b8d0e2a3"
 
 
 def _url(nombre_db: str) -> str:
@@ -315,6 +316,45 @@ def test_bajar_f013_quita_los_clientes(alembic_cfg):
     assert not inspect(engine).has_table("clientes")
     with engine.connect() as conn:
         assert conn.scalar(text("SELECT count(*) FROM empresas")) == 2
+
+
+# --- f014: pedidos ---
+
+
+def test_f014_la_base_exige_entrega_en_los_domicilios(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F014)
+
+    with engine.begin() as conn:
+        empresa, cliente, usuario = conn.execute(
+            text(
+                "SELECT e.id, c.id, u.id FROM empresas e JOIN clientes c ON c.empresa_id = e.id "
+                "JOIN usuarios u ON u.empresa_id = e.id WHERE e.nombre = 'Acme'"
+            )
+        ).one()
+        with pytest.raises(Exception, match="ck_pedidos_domicilio_entrega"):
+            conn.execute(
+                text(
+                    "INSERT INTO pedidos (empresa_id, numero, tipo, cliente_id, usuario_id) "
+                    "VALUES (:e, 1, 'domicilio', :c, :u)"
+                ),
+                {"e": empresa, "c": cliente, "u": usuario},
+            )
+
+
+def test_bajar_f014_quita_los_pedidos(alembic_cfg):
+    cfg, engine = alembic_cfg
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F014)
+
+    command.downgrade(cfg, F013)
+
+    for tabla in ("pedidos", "pedido_items", "pedido_historial"):
+        assert not inspect(engine).has_table(tabla)
+    assert inspect(engine).has_table("clientes")
 
 
 # --- Las migraciones y los modelos describen la misma base ---
