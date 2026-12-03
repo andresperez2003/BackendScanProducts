@@ -2,14 +2,11 @@ from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.crud import inventario as crud_inventario
 from app.crud import plan as crud_plan
 from app.crud import tracking as crud_tracking
-from app.dependency import get_db, get_empresa_actual, get_empresa_admin, get_usuario_actual, get_usuario_admin
+from app.dependency import get_db, get_empresa_actual, get_empresa_admin
 from app.models.empresa import Empresa
-from app.models.usuario import Usuario
 from app.schemas.comun import IdPath, IdQuery
-from app.schemas.inventario import AjusteCreate, MovimientoRead
 from app.services.extraccion import extraer_datos
 from app.services.fotos import validar_foto
 from app.schemas.tracking import (
@@ -27,13 +24,14 @@ router = APIRouter(prefix="/trackings", tags=["trackings"])
 def crear_tracking(
     datos: TrackingCreate,
     db: Session = Depends(get_db),
-    usuario: Usuario = Depends(get_usuario_actual),
+    empresa: Empresa = Depends(get_empresa_actual),
 ):
-    """Crea el lote con sus unidades y registra el movimiento de **entrada** (f012).
+    """Crea el seguimiento de un lote (administrador o cajero).
 
-    Después, la cantidad solo cambia con un ajuste (`POST /trackings/{id}/ajustes`).
+    `quantity` es la cantidad recibida, solo informativa: no mueve el stock del
+    producto (f031). Las unidades para vender entran con `POST /products/{id}/entradas`.
     """
-    return crud_tracking.crear(db, usuario.empresa_id, usuario.id, datos)
+    return crud_tracking.crear(db, empresa.id, datos)
 
 
 @router.post("/photo", response_model=FotoRecibida)
@@ -110,25 +108,10 @@ def actualizar_tracking_parcial(
     return crud_tracking.actualizar_parcial(db, empresa.id, tracking_id, datos)
 
 
-@router.post("/{tracking_id}/ajustes", response_model=MovimientoRead, status_code=201)
-def ajustar_tracking(
-    tracking_id: IdPath,
-    datos: AjusteCreate,
-    db: Session = Depends(get_db),
-    usuario: Usuario = Depends(get_usuario_admin),
-):
-    """Suma (cantidad positiva) o resta (negativa) unidades al lote, con su motivo.
-
-    Solo administradores. 409 si el lote quedaría en negativo.
-    """
-    return crud_inventario.ajustar(db, usuario.empresa_id, tracking_id, usuario.id, datos)
-
-
 @router.delete("/{tracking_id}", status_code=204)
 def eliminar_tracking(
     tracking_id: IdPath,
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_admin),
 ):
-    """409 si el lote tiene movimientos además de su entrada: se ajusta a 0 en vez de borrarlo."""
     crud_tracking.eliminar(db, empresa.id, tracking_id)

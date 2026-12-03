@@ -17,8 +17,8 @@ from app.models.supplier import Supplier
 
 
 class Product(Base):
-    """Datos fijos del producto. El lote y la fecha de vencimiento
-    están en sus seguimientos (Tracking): un producto puede tener varios lotes."""
+    """El producto y su stock para vender. El lote y la fecha de vencimiento
+    están en sus seguimientos (Tracking), que no mueven el stock (f031)."""
 
     __tablename__ = "products"
     __table_args__ = (
@@ -27,6 +27,7 @@ class Product(Base):
         UniqueConstraint("empresa_id", "barcode", name="uq_products_empresa_barcode"),
         CheckConstraint("price >= 0", name="ck_products_price"),
         CheckConstraint("cost IS NULL OR cost >= 0", name="ck_products_cost"),
+        CheckConstraint("stock >= 0", name="ck_products_stock"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -47,6 +48,9 @@ class Product(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # Solo cuenta si la empresa cobra IVA pero no a todos los productos.
     aplica_iva: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Unidades para vender (f031; antes, en f012, era la suma de los lotes). Solo
+    # cambia con un movimiento de inventario (app/crud/inventario.py), nunca directamente.
+    stock: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Lo pone la base al insertar; se usa para las estadísticas de registros por mes.
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

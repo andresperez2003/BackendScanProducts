@@ -1,9 +1,9 @@
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.comun import Id
+from app.schemas.comun import Cantidad, Id
 from app.schemas.supplier import SupplierRead
 
 
@@ -11,36 +11,20 @@ class TrackingBase(BaseModel):
     batch: str = Field(min_length=1, max_length=50)
     due_date: date | None = None
     product_id: Id
-
-
-# Unidades por movimiento (f012). Enteras: no se vende por peso.
-CANTIDAD_MAX = 1_000_000
-Cantidad = Annotated[int, Field(ge=0, le=CANTIDAD_MAX)]
+    # Cantidad recibida (f031): solo informativa. No mueve el stock del
+    # producto, que cambia con entradas, ajustes y ventas (/products/{id}/...).
+    quantity: Cantidad = 0
 
 
 class TrackingCreate(TrackingBase):
-    # Unidades que entran con el lote: se registra como movimiento de entrada.
-    quantity: Cantidad
-
-
-class _SinCantidad(BaseModel):
-    """La cantidad solo cambia con un ajuste (POST /trackings/{id}/ajustes)."""
-
-    @model_validator(mode="before")
-    @classmethod
-    def _rechazar_cantidad(cls, datos):
-        if isinstance(datos, dict) and "quantity" in datos:
-            raise ValueError(
-                "La cantidad no se edita: registra un ajuste en /trackings/{id}/ajustes"
-            )
-        return datos
-
-
-class TrackingUpdate(_SinCantidad, TrackingBase):
     pass
 
 
-class TrackingPatch(_SinCantidad):
+class TrackingUpdate(TrackingBase):
+    """PUT reemplaza todo: si no se manda `quantity`, queda en 0."""
+
+
+class TrackingPatch(BaseModel):
     """Solo se modifican los campos enviados.
 
     `due_date` acepta null para borrarla; en los campos obligatorios null no
@@ -50,10 +34,11 @@ class TrackingPatch(_SinCantidad):
     batch: str | None = Field(default=None, min_length=1, max_length=50)
     due_date: date | None = None
     product_id: Id | None = None
+    quantity: Cantidad | None = None
 
     @model_validator(mode="after")
     def _sin_null_en_obligatorios(self):
-        for campo in ("batch", "product_id"):
+        for campo in ("batch", "product_id", "quantity"):
             if campo in self.model_fields_set and getattr(self, campo) is None:
                 raise ValueError(f"'{campo}' no puede ser null")
         return self

@@ -3,7 +3,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.comun import Id
+from app.schemas.comun import CANTIDAD_MAX, Id
 
 # Los precios son INTEGER en PostgreSQL (pesos enteros, sin decimales).
 PRECIO_MAX = 2_000_000_000
@@ -34,7 +34,7 @@ class ProductBase(BaseModel):
     supplier_id: Id
 
 
-class ProductCreate(ProductBase):
+class ProductDatos(ProductBase):
     # Obligatorio para que nadie cree productos olvidando el precio; 0 es válido
     # (queda "sin precio" y no se puede vender hasta completarlo).
     price: Precio
@@ -45,8 +45,17 @@ class ProductCreate(ProductBase):
     aplica_iva: bool = True
 
 
-class ProductUpdate(ProductCreate):
-    """PUT reemplaza todo: un campo opcional que no se manda vuelve a su valor por defecto."""
+class ProductCreate(ProductDatos):
+    # f031: unidades con las que empieza. Si es mayor que 0 queda como un
+    # movimiento de entrada; después el stock cambia con entradas y ajustes.
+    stock_inicial: int = Field(default=0, ge=0, le=CANTIDAD_MAX)
+
+
+class ProductUpdate(ProductDatos):
+    """PUT reemplaza todo: un campo opcional que no se manda vuelve a su valor por defecto.
+
+    El stock no se edita aquí: cambia con entradas y ajustes (f031).
+    """
 
 
 class ProductPatch(BaseModel):
@@ -84,7 +93,7 @@ class ProductRead(ProductBase):
     sku: str | None
     active: bool
     aplica_iva: bool
-    # Solo lectura (f012): la suma de las cantidades de sus lotes.
+    # Solo lectura: cambia con entradas, ajustes y ventas (f031).
     stock: int
     # Solo lectura: no está en ProductCreate/Update, así que el cliente no puede cambiarlos.
     created_at: datetime

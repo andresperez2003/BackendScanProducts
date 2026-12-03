@@ -2,7 +2,7 @@
 
 Crea la base "scanproducts_migraciones", la lleva hasta antes de cada cambio,
 mete datos como estaban entonces y comprueba la subida y la bajada:
-empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012), clientes (f013), pedidos (f014) y cancelar pedidos (f015).
+empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012), clientes (f013), pedidos (f014), cancelar pedidos (f015) y stock por producto (f031).
 """
 
 import pytest
@@ -25,6 +25,7 @@ F012 = "a2d4f6b8c0e1"
 F013 = "b3e5a7c9d1f2"
 F014 = "c4f6b8d0e2a3"
 F015 = "d5a7c9e1f3b4"
+F031 = "e6b8d0f2a4c5"
 
 
 def _url(nombre_db: str) -> str:
@@ -373,6 +374,106 @@ def test_subir_y_bajar_f015(alembic_cfg):
 
     columnas = {c["name"] for c in inspect(engine).get_columns("pedidos")}
     assert not {"motivo_cancelacion", "cancelado_por", "cancelado_en"} & columnas
+
+
+# --- f031: stock por producto, seguimientos aparte ---
+
+
+def _stock_en_lotes(engine) -> None:
+    """Como quedaba con f012: Leche en dos lotes (10 y 5, al primero se le
+    restaron 3) y Queso con un lote de antes de f012, cargado con un ajuste."""
+    with engine.begin() as conn:
+        empresa, usuario = conn.execute(
+            text("SELECT e.id, u.id FROM empresas e JOIN usuarios u ON u.empresa_id = e.id WHERE e.nombre = 'Acme'")
+        ).one()
+        lotes = {}
+        for batch, producto, cantidad in (("A", "Leche", 7), ("B", "Leche", 5), ("Q-1", "Queso", 4)):
+            lotes[batch] = conn.scalar(
+                text(
+                    "INSERT INTO trackings (batch, product_id, empresa_id, quantity) "
+                    "SELECT :b, id, empresa_id, :c FROM products WHERE name = :p RETURNING id"
+                ),
+                {"b": batch, "p": producto, "c": cantidad},
+            )
+        for lote, tipo, cantidad, saldo, nota in (
+            ("A", "entrada", 10, 10, None),
+            ("B", "entrada", 5, 5, None),
+            ("A", "ajuste", -3, 7, "Dañado"),
+            ("Q-1", "ajuste", 4, 4, "Carga"),
+        ):
+            conn.execute(
+                text(
+                    "INSERT INTO movimientos_inventario (empresa_id, tracking_id, tipo, cantidad, saldo, usuario_id, nota) "
+                    "VALUES (:e, :t, :tipo, :c, :s, :u, :n)"
+                ),
+                {"e": empresa, "t": lotes[lote], "tipo": tipo, "c": cantidad, "s": saldo, "u": usuario, "n": nota},
+            )
+
+
+def _hasta_f015_con_stock(cfg, engine) -> None:
+    command.upgrade(cfg, ANTES_DE_F010)
+    _empresas_del_mvp(engine)
+    command.upgrade(cfg, F010)
+    _producto_de_antes(engine)
+    command.upgrade(cfg, F015)
+    _stock_en_lotes(engine)
+
+
+def test_subir_f031_pasa_el_stock_al_producto_sin_perder_unidades(alembic_cfg):
+    cfg, engine = alembic_cfg
+    _hasta_f015_con_stock(cfg, engine)
+
+    command.upgrade(cfg, F031)
+
+    with engine.connect() as conn:
+        stock = conn.execute(text("SELECT name, stock FROM products ORDER BY name")).all()
+        movimientos = conn.execute(
+            text(
+                "SELECT p.name, m.tipo, m.cantidad, m.saldo, m.nota FROM movimientos_inventario m "
+                "JOIN products p ON p.id = m.product_id ORDER BY m.id"
+            )
+        ).all()
+        recibido = conn.execute(text("SELECT batch, quantity FROM trackings ORDER BY batch")).all()
+    assert stock == [("Leche", 12), ("Queso", 4)]
+    # El saldo se recalcula por producto y la nota conserva el lote.
+    assert movimientos == [
+        ("Leche", "entrada", 10, 10, "Lote A"),
+        ("Leche", "entrada", 5, 15, "Lote B"),
+        ("Leche", "ajuste", -3, 12, "Dañado · Lote A"),
+        ("Queso", "ajuste", 4, 4, "Carga · Lote Q-1"),
+    ]
+    # El lote queda con lo que recibió (su entrada); el de antes de f012, con lo que tenía.
+    assert recibido == [("A", 10), ("B", 5), ("Q-1", 4)]
+    assert "tracking_id" not in {c["name"] for c in inspect(engine).get_columns("movimientos_inventario")}
+
+
+def test_f031_la_base_frena_stock_negativo(alembic_cfg):
+    cfg, engine = alembic_cfg
+    _hasta_f015_con_stock(cfg, engine)
+    command.upgrade(cfg, F031)
+
+    with engine.begin() as conn:
+        with pytest.raises(Exception, match="ck_products_stock"):
+            conn.execute(text("UPDATE products SET stock = -1"))
+
+
+def test_bajar_f031_devuelve_el_stock_a_los_lotes(alembic_cfg):
+    cfg, engine = alembic_cfg
+    _hasta_f015_con_stock(cfg, engine)
+    command.upgrade(cfg, F031)
+
+    command.downgrade(cfg, F015)
+
+    assert "stock" not in {c["name"] for c in inspect(engine).get_columns("products")}
+    with engine.connect() as conn:
+        entradas = conn.execute(
+            text(
+                "SELECT t.batch, m.tipo, m.cantidad, m.saldo, t.quantity FROM movimientos_inventario m "
+                "JOIN trackings t ON t.id = m.tracking_id ORDER BY t.batch"
+            )
+        ).all()
+    # Cada lote vuelve con una entrada igual a lo que recibió.
+    assert entradas == [("A", "entrada", 10, 10, 10), ("B", "entrada", 5, 5, 5), ("Q-1", "entrada", 4, 4, 4)]
 
 
 # --- Las migraciones y los modelos describen la misma base ---

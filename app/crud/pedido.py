@@ -181,7 +181,7 @@ def _items(
 def _vendible(db: Session, product, cantidad: int) -> None:
     """Inactivo, sin precio o sin stock suficiente → 409.
 
-    El stock se revisa al agregar; se descuenta al facturar (f018), con el lote bloqueado.
+    El stock se revisa al agregar; se descuenta al facturar (f018), con el producto bloqueado.
     """
     mensaje = None
     if not product.active:

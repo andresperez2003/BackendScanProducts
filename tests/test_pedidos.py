@@ -14,8 +14,10 @@ URL = "/pedidos/"
 
 
 @pytest.fixture
-def leche(product, tracking):
-    """"Leche" con precio 4.500 y 10 unidades en su lote."""
+def leche(client, headers_auth, product):
+    """"Leche" con precio 4.500 y 10 unidades (una entrada, f031)."""
+    respuesta = client.post(f"/products/{product['id']}/entradas", json={"cantidad": 10}, headers=headers_auth)
+    assert respuesta.status_code == 201
     return product
 
 
@@ -47,12 +49,8 @@ def _crear(client, headers, datos):
 
 
 def _producto(client, headers, supplier_id, name, price, unidades, **extra):
-    product = client.post(
-        "/products/", json={"name": name, "unit": "u", "supplier_id": supplier_id, "price": price} | extra, headers=headers
-    ).json()
-    if unidades:
-        client.post("/trackings/", json={"batch": f"L-{name}", "product_id": product["id"], "quantity": unidades}, headers=headers)
-    return product
+    cuerpo = {"name": name, "unit": "u", "supplier_id": supplier_id, "price": price, "stock_inicial": unidades}
+    return client.post("/products/", json=cuerpo | extra, headers=headers).json()
 
 
 def _dejar_en(db, pedido_id, estado):

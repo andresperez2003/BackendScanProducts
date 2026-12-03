@@ -26,7 +26,8 @@ def cliente_uno(client, headers_auth):
 
 @pytest.fixture
 def pedido_uno(client, headers_auth, product, tracking):
-    """Un pedido en borrador de "Empresa Uno" (f014)."""
+    """Un pedido en borrador de "Empresa Uno" (f014). Antes, 10 unidades de "Leche" (f031)."""
+    client.post(f"/products/{product['id']}/entradas", json={"cantidad": 10}, headers=headers_auth)
     cuerpo = {"tipo": "mostrador", "items": [{"product_id": product["id"], "cantidad": 1}]}
     respuesta = client.post("/pedidos/", json=cuerpo, headers=headers_auth)
     assert respuesta.status_code == 201
@@ -65,7 +66,7 @@ SOLO_ADMIN = [
     ("PUT", "/trackings/{tracking}", {"batch": "X-1", "due_date": None, "product_id": "{product}"}),
     ("PATCH", "/trackings/{tracking}", {"batch": "X-1"}),
     ("DELETE", "/trackings/{tracking}", None),
-    ("POST", "/trackings/{tracking}/ajustes", {"cantidad": 5, "motivo": "Conteo"}),
+    ("POST", "/products/{product}/ajustes", {"cantidad": 5, "motivo": "Conteo"}),
     ("GET", "/usuarios/", None),
     ("POST", "/usuarios/", {"nombre": "Yo", "usuario": "yo_admin", "contrasena": "clave-1234", "rol": "admin"}),
     ("GET", "/usuarios/{admin}", None),
@@ -90,6 +91,8 @@ PERMITIDO = [
     ("GET", "/trackings/{tracking}", None, 200),
     ("POST", "/trackings/", {"batch": "CAJ-1", "due_date": "2027-01-01", "product_id": "{product}", "quantity": 3}, 201),
     ("GET", "/inventario/movimientos", None, 200),
+    # f031: el cajero registra entradas (llegó mercancía), pero no ajusta.
+    ("POST", "/products/{product}/entradas", {"cantidad": 2}, 201),
     # f013: el cajero crea, edita y busca clientes.
     ("GET", "/clientes/", None, 200),
     ("GET", "/clientes/{cliente}", None, 200),
@@ -162,6 +165,7 @@ def test_lo_que_el_cajero_no_puede_no_cambia_nada(client, db, ids, headers_cajer
     assert db.get(Product, ids["product"]).name == "Leche"
     assert db.get(Tracking, ids["tracking"]).batch == "L-001"
     assert db.get(Tracking, ids["tracking"]).quantity == 10
+    assert db.get(Product, ids["product"]).stock == 10
     assert db.query(Supplier).count() == 1
     assert db.get(Cliente, ids["cliente"]).activo is True
 

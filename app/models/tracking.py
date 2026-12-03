@@ -8,9 +8,8 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
-    select,
 )
-from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 from app.models.product import Product
@@ -35,8 +34,8 @@ class Tracking(Base):
     due_date: Mapped[date | None]
     # Sin ondelete: la base impide borrar un producto que tenga seguimientos
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
-    # Unidades que quedan en el lote (f012). Solo cambia con un movimiento
-    # de inventario (app/crud/inventario.py), nunca directamente.
+    # Cantidad recibida (f031): solo informativa, se edita libremente y no
+    # baja con las ventas. El stock para vender está en Product.stock.
     quantity: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     empresa_id: Mapped[int] = mapped_column(
         ForeignKey("empresas.id", ondelete="CASCADE"), index=True
@@ -51,12 +50,3 @@ class Tracking(Base):
     def supplier(self) -> Supplier:
         return self.product.supplier
 
-
-# Stock total del producto: la suma de sus lotes (f012). Se calcula en la misma
-# consulta del producto; está aquí porque Tracking importa Product.
-Product.stock = column_property(
-    select(func.coalesce(func.sum(Tracking.quantity), 0))
-    .where(Tracking.product_id == Product.id)
-    .correlate_except(Tracking)
-    .scalar_subquery()
-)

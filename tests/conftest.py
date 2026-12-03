@@ -21,18 +21,19 @@ def _url(nombre_db: str) -> str:
 
 @pytest.fixture(scope="session")
 def engine():
-    """Crea la base de testing (si no existe) y sus tablas, una vez por sesión."""
+    """Crea la base de testing desde cero y sus tablas, una vez por sesión.
+
+    Se borra la base entera (no solo drop_all): si un cambio de modelos mueve
+    una clave foránea (f031), drop_all usa el orden de los modelos nuevos y
+    choca con las claves viejas que quedaron en la base.
+    """
     admin = create_engine(_url("postgres"), isolation_level="AUTOCOMMIT")
     with admin.connect() as conn:
-        existe = conn.scalar(
-            text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": TEST_DB}
-        )
-        if not existe:
-            conn.execute(text(f'CREATE DATABASE "{TEST_DB}"'))
+        conn.execute(text(f'DROP DATABASE IF EXISTS "{TEST_DB}" WITH (FORCE)'))
+        conn.execute(text(f'CREATE DATABASE "{TEST_DB}"'))
     admin.dispose()
 
     engine = create_engine(_url(TEST_DB))
-    Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     # Los mismos planes que crea la migración; quedan fijos para todos los tests.
     with Session(engine) as session:

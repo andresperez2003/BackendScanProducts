@@ -198,32 +198,35 @@ class IvaSinPorcentaje(AppError):
 
 
 class StockInsuficiente(AppError):
-    """El movimiento dejaría el lote con cantidad negativa (f012)."""
+    """El movimiento dejaría el producto con stock negativo (f012, por producto desde f031)."""
 
     status_code = 409
 
-    def __init__(self, disponible: int):
+    def __init__(self, producto: str, disponible: int):
         self.extra = {"disponible": disponible}
-        super().__init__(f"No hay suficiente stock en el lote: quedan {disponible}")
+        super().__init__(f"No hay suficiente stock de {producto}: quedan {disponible}")
 
 
 class StockMaximo(AppError):
-    """El lote superaría la cantidad máxima que cabe en la base (f012)."""
+    """El producto superaría el stock máximo que cabe en la base (f012)."""
 
     status_code = 409
 
     def __init__(self):
-        super().__init__("El lote superaría la cantidad máxima permitida")
+        super().__init__("El producto superaría el stock máximo permitido")
 
 
-class LoteConMovimientos(AppError):
-    """Un lote con movimientos además de su entrada no se borra: se ajusta a 0 (f012)."""
+class ProductoConMovimientos(AppError):
+    """Un producto con ajustes o ventas no se borra: se desactiva (f031).
+
+    Si solo tiene entradas (ej. el stock inicial de un producto creado por error), sí se borra.
+    """
 
     status_code = 409
 
     def __init__(self):
         super().__init__(
-            "El lote tiene movimientos de inventario: ajusta su cantidad a 0 en vez de eliminarlo"
+            "El producto tiene movimientos de inventario (ajustes o ventas): desactívalo en vez de eliminarlo"
         )
 
 

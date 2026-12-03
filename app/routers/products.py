@@ -3,12 +3,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from app.crud import inventario as crud_inventario
 from app.crud import product as crud_product
-from app.dependency import get_db, get_empresa_admin, get_usuario_actual
+from app.dependency import get_db, get_empresa_admin, get_usuario_actual, get_usuario_admin
 from app.models.empresa import Empresa
 from app.models.product import Product
 from app.models.usuario import Usuario
 from app.schemas.comun import IdPath, IdQuery
+from app.schemas.inventario import AjusteCreate, EntradaCreate, MovimientoRead
 from app.schemas.product import (
     CODIGO_MAX,
     ProductCreate,
@@ -39,9 +41,10 @@ def _para(usuario: Usuario, product: Product) -> ProductRead:
 def crear_product(
     datos: ProductCreate,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_admin),
+    usuario: Usuario = Depends(get_usuario_admin),
 ):
-    return crud_product.crear(db, empresa.id, datos)
+    """Con `stock_inicial` > 0 registra también su movimiento de entrada (f031)."""
+    return crud_product.crear(db, usuario.empresa_id, usuario.id, datos)
 
 
 @router.get("/", response_model=None, responses=_SEGUN_ROL)
@@ -101,4 +104,33 @@ def eliminar_product(
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_admin),
 ):
+    """409 si tiene seguimientos, está en pedidos o tiene ajustes o ventas: se desactiva."""
     crud_product.eliminar(db, empresa.id, product_id)
+
+
+# --- Stock (f031): entradas y ajustes. El historial está en GET /inventario/movimientos. ---
+
+
+@router.post("/{product_id}/entradas", response_model=MovimientoRead, status_code=201)
+def registrar_entrada(
+    product_id: IdPath,
+    datos: EntradaCreate,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_actual),
+):
+    """Suma unidades que llegaron (administrador o cajero), con una nota opcional."""
+    return crud_inventario.entrada(db, usuario.empresa_id, product_id, usuario.id, datos)
+
+
+@router.post("/{product_id}/ajustes", response_model=MovimientoRead, status_code=201)
+def ajustar_product(
+    product_id: IdPath,
+    datos: AjusteCreate,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_admin),
+):
+    """Suma (cantidad positiva) o resta (negativa) unidades, con su motivo.
+
+    Solo administradores. 409 si el stock quedaría en negativo.
+    """
+    return crud_inventario.ajustar(db, usuario.empresa_id, product_id, usuario.id, datos)

@@ -16,7 +16,6 @@ router = APIRouter(prefix="/inventario", tags=["inventario"])
 @router.get("/movimientos", response_model=list[MovimientoRead])
 def listar_movimientos(
     product_id: IdQuery = None,
-    tracking_id: IdQuery = None,
     desde: datetime | None = None,
     hasta: datetime | None = None,
     limite: Annotated[int, Query(ge=1, le=1000)] = 200,
@@ -28,6 +27,4 @@ def listar_movimientos(
     Lo consultan el administrador y el cajero. `desde` incluido, `hasta` excluido
     (ISO 8601; sin zona horaria se toma en UTC).
     """
-    return crud_inventario.listar(
-        db, empresa.id, product_id, tracking_id, desde, hasta, limite
-    )
+    return crud_inventario.listar(db, empresa.id, product_id, desde, hasta, limite)

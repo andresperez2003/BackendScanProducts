@@ -3,27 +3,19 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.crud import inventario as crud_inventario
 from app.crud import product as crud_product
-from app.exceptions import (
-    LoteConMovimientos,
-    LoteDuplicado,
-    ProductoNoEncontrado,
-    SeguimientoNoEncontrado,
-)
-from app.models.movimiento import MovimientoInventario
+from app.exceptions import LoteDuplicado, ProductoNoEncontrado, SeguimientoNoEncontrado
 from app.models.product import Product
 from app.models.tracking import Tracking
 from app.schemas.tracking import TrackingCreate, TrackingPatch, TrackingUpdate
 
 
-def crear(db: Session, empresa_id: int, usuario_id: int, datos: TrackingCreate) -> Tracking:
-    """El lote y su movimiento de entrada (f012), en la misma transacción."""
+def crear(db: Session, empresa_id: int, datos: TrackingCreate) -> Tracking:
+    """Solo el seguimiento: no mueve el stock del producto (f031)."""
     # El producto tiene que ser de la misma empresa
     crud_product.obtener(db, empresa_id, datos.product_id)
-    tracking = Tracking(**datos.model_dump(exclude={"quantity"}), empresa_id=empresa_id, quantity=0)
+    tracking = Tracking(**datos.model_dump(), empresa_id=empresa_id)
     db.add(tracking)
-    crud_inventario.registrar(db, tracking, "entrada", datos.quantity, usuario_id)
     _guardar(db, datos.batch)
     db.refresh(tracking)
     return tracking
@@ -98,19 +90,7 @@ def _guardar(db: Session, batch: str) -> None:
 
 
 def eliminar(db: Session, empresa_id: int, tracking_id: int) -> None:
-    """Solo si el lote no tiene más movimientos que su entrada (un error al crearlo).
-
-    Si ya tuvo ajustes o ventas, se ajusta a 0: así no se pierde su historial.
-    El bloqueo evita que entre un ajuste entre la verificación y el borrado.
-    """
-    tracking = crud_inventario.bloquear_lote(db, empresa_id, tracking_id)
-    otro = db.scalar(
-        select(MovimientoInventario.id)
-        .where(MovimientoInventario.tracking_id == tracking.id, MovimientoInventario.tipo != "entrada")
-        .limit(1)
-    )
-    if otro is not None:
-        db.rollback()
-        raise LoteConMovimientos()
+    """Se puede eliminar siempre: el seguimiento no tiene stock ni historial (f031)."""
+    tracking = obtener(db, empresa_id, tracking_id)
     db.delete(tracking)
     db.commit()

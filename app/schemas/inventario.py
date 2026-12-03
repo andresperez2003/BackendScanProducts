@@ -3,20 +3,35 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.tracking import CANTIDAD_MAX
+from app.schemas.comun import CANTIDAD_MAX
 
 
 def _sin_espacios_a_los_lados(texto: str) -> str:
     return texto.strip()
 
 
+def _vacia_a_none(texto: str | None) -> str | None:
+    if texto is None:
+        return None
+    return texto.strip() or None
+
+
 Motivo = Annotated[str, AfterValidator(_sin_espacios_a_los_lados), Field(max_length=200)]
+NotaOpcional = Annotated[str | None, Field(default=None, max_length=200), AfterValidator(_vacia_a_none)]
+
+
+class EntradaCreate(BaseModel):
+    """Llegaron unidades del producto (f031): administrador o cajero."""
+
+    cantidad: int = Field(ge=1, le=CANTIDAD_MAX)
+    # Opcional: de dónde vino (ej. "Compra a Alpina", "Lote L-45").
+    nota: NotaOpcional = None
 
 
 class AjusteCreate(BaseModel):
-    """Ajuste de un lote (solo administrador): suma o resta unidades."""
+    """Ajuste del stock de un producto (solo administrador): suma o resta unidades."""
 
-    # Positiva suma (llegaron más, se encontraron); negativa resta (daño, pérdida, conteo).
+    # Positiva suma (se encontraron); negativa resta (daño, pérdida, vencido, conteo).
     cantidad: int = Field(ge=-CANTIDAD_MAX, le=CANTIDAD_MAX)
     motivo: Motivo
 
@@ -43,20 +58,12 @@ class UsuarioResumen(BaseModel):
     usuario: str
 
 
-class ProductoDelLote(BaseModel):
+class ProductoDelMovimiento(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     name: str
     unit: str
-
-
-class LoteResumen(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    batch: str
-    product: ProductoDelLote
 
 
 class MovimientoRead(BaseModel):
@@ -66,9 +73,9 @@ class MovimientoRead(BaseModel):
     tipo: Literal["entrada", "venta", "ajuste", "devolucion", "anulacion"]
     # Con signo: + entra, − sale.
     cantidad: int
-    # Cantidad del lote justo después de este movimiento.
+    # Stock del producto justo después de este movimiento.
     saldo: int
     nota: str | None
     created_at: datetime
-    tracking: LoteResumen
+    product: ProductoDelMovimiento
     usuario: UsuarioResumen

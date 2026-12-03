@@ -2,27 +2,33 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.crud import inventario as crud_inventario
 from app.crud import supplier as crud_supplier
 from app.crud.busqueda import patron_contiene
 from app.exceptions import (
     CodigoBarrasDuplicado,
+    ProductoConMovimientos,
     ProductoConPedidos,
     ProductoConSeguimientos,
     ProductoNoEncontrado,
     ProveedorNoEncontrado,
 )
+from app.models.movimiento import MovimientoInventario
 from app.models.pedido import PedidoItem
 from app.models.product import Product
 from app.models.tracking import Tracking
 from app.schemas.product import ProductCreate, ProductPatch, ProductUpdate
 
 
-def crear(db: Session, empresa_id: int, datos: ProductCreate) -> Product:
+def crear(db: Session, empresa_id: int, usuario_id: int, datos: ProductCreate) -> Product:
+    """El producto y, si trae stock inicial, su movimiento de entrada (f031), juntos."""
     # El proveedor tiene que ser de la misma empresa
     crud_supplier.obtener(db, empresa_id, datos.supplier_id)
     _verificar_codigo_libre(db, empresa_id, datos.barcode)
-    product = Product(**datos.model_dump(), empresa_id=empresa_id)
+    product = Product(**datos.model_dump(exclude={"stock_inicial"}), empresa_id=empresa_id, stock=0)
     db.add(product)
+    if datos.stock_inicial:
+        crud_inventario.registrar(db, product, "entrada", datos.stock_inicial, usuario_id, "Stock inicial")
     _guardar(db, datos.barcode)
     db.refresh(product)
     return product
@@ -126,12 +132,25 @@ def _guardar(db: Session, barcode: str | None) -> None:
 
 
 def eliminar(db: Session, empresa_id: int, product_id: int) -> None:
-    product = obtener(db, empresa_id, product_id)
+    # Bloqueado: así no entra un ajuste entre la verificación y el borrado.
+    product = crud_inventario.bloquear_producto(db, empresa_id, product_id)
     if _tiene_seguimientos(db, product.id):
+        db.rollback()
         raise ProductoConSeguimientos()
     # f014: un producto que está en pedidos se desactiva en vez de eliminarse.
     if db.scalar(select(PedidoItem.id).where(PedidoItem.product_id == product.id).limit(1)) is not None:
+        db.rollback()
         raise ProductoConPedidos()
+    # f031: con ajustes o ventas también, para no perder su historial. Si solo
+    # tiene entradas (ej. el stock inicial de uno creado por error), se van con él.
+    otro = db.scalar(
+        select(MovimientoInventario.id)
+        .where(MovimientoInventario.product_id == product.id, MovimientoInventario.tipo != "entrada")
+        .limit(1)
+    )
+    if otro is not None:
+        db.rollback()
+        raise ProductoConMovimientos()
     db.delete(product)
     try:
         db.commit()
