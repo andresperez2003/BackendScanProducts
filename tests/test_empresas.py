@@ -5,8 +5,8 @@ from app.security import verificar_contrasena
 from tests.conftest import headers_de, usuario_de
 
 URL = "/empresas/"
-# Cómo queda el IVA de una empresa nueva (f011): desactivado.
-SIN_IVA = {"iva_activo": False, "iva_porcentaje": None, "iva_todos": True}
+# Cómo queda una empresa nueva: sin IVA (f011) y sin datos para el comprobante (f016).
+SIN_IVA = {"iva_activo": False, "iva_porcentaje": None, "iva_todos": True, "nit": None, "direccion": None, "telefono": None}
 
 
 def _datos(**cambios):

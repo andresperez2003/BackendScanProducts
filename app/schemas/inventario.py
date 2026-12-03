@@ -66,6 +66,13 @@ class ProductoDelMovimiento(BaseModel):
     unit: str
 
 
+class ComprobanteDelMovimiento(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    numero: int
+
+
 class MovimientoRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -79,3 +86,5 @@ class MovimientoRead(BaseModel):
     created_at: datetime
     product: ProductoDelMovimiento
     usuario: UsuarioResumen
+    # f018: el comprobante de una venta; null en entradas y ajustes.
+    factura: ComprobanteDelMovimiento | None

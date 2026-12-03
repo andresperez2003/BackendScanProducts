@@ -2,7 +2,7 @@
 
 Crea la base "scanproducts_migraciones", la lleva hasta antes de cada cambio,
 mete datos como estaban entonces y comprueba la subida y la bajada:
-empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012), clientes (f013), pedidos (f014), cancelar pedidos (f015) y stock por producto (f031).
+empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012), clientes (f013), pedidos (f014), cancelar pedidos (f015), stock por producto (f031) y comprobante de venta (f016–f018).
 """
 
 import pytest
@@ -26,6 +26,7 @@ F013 = "b3e5a7c9d1f2"
 F014 = "c4f6b8d0e2a3"
 F015 = "d5a7c9e1f3b4"
 F031 = "e6b8d0f2a4c5"
+F016 = "f7c9e1a3b5d7"
 
 
 def _url(nombre_db: str) -> str:
@@ -474,6 +475,90 @@ def test_bajar_f031_devuelve_el_stock_a_los_lotes(alembic_cfg):
         ).all()
     # Cada lote vuelve con una entrada igual a lo que recibió.
     assert entradas == [("A", "entrada", 10, 10, 10), ("B", "entrada", 5, 5, 5), ("Q-1", "entrada", 4, 4, 4)]
+
+
+# --- f016–f018: comprobante de venta, pagos y ventas ---
+
+
+def _una_venta(engine) -> None:
+    """Un comprobante de Leche con su pago y su movimiento de venta, como lo deja facturar."""
+    with engine.begin() as conn:
+        empresa, usuario, cliente = conn.execute(
+            text(
+                "SELECT e.id, u.id, c.id FROM empresas e JOIN usuarios u ON u.empresa_id = e.id "
+                "JOIN clientes c ON c.empresa_id = e.id WHERE e.nombre = 'Acme'"
+            )
+        ).one()
+        producto = conn.scalar(text("SELECT id FROM products WHERE name = 'Leche'"))
+        pedido = conn.scalar(
+            text(
+                "INSERT INTO pedidos (empresa_id, numero, tipo, estado, cliente_id, usuario_id) "
+                "VALUES (:e, 1, 'mostrador', 'facturado', :c, :u) RETURNING id"
+            ),
+            {"e": empresa, "c": cliente, "u": usuario},
+        )
+        factura = conn.scalar(
+            text(
+                "INSERT INTO facturas (empresa_id, numero, pedido_id, cliente_id, usuario_id, empresa_nombre, empresa_nit, "
+                "empresa_direccion, cliente_nombre, cliente_tipo_documento, cliente_numero_documento, subtotal, iva_total, "
+                "total, pagado, estado_pago) VALUES (:e, 1, :p, :c, :u, 'Acme', '900123456', 'Cra 1', 'Consumidor final', "
+                "'CC', '222222222222', 2000, 0, 2000, 2000, 'pagada') RETURNING id"
+            ),
+            {"e": empresa, "p": pedido, "c": cliente, "u": usuario},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO pagos (empresa_id, factura_id, metodo, monto, recibido, cambio, usuario_id) "
+                "VALUES (:e, :f, 'efectivo', 2000, 5000, 3000, :u)"
+            ),
+            {"e": empresa, "f": factura, "u": usuario},
+        )
+        conn.execute(text("UPDATE products SET stock = stock - 2 WHERE id = :p"), {"p": producto})
+        conn.execute(
+            text(
+                "INSERT INTO movimientos_inventario (empresa_id, product_id, tipo, cantidad, saldo, usuario_id, nota, factura_id) "
+                "SELECT :e, :p, 'venta', -2, stock, :u, 'Comprobante N.º 1', :f FROM products WHERE id = :p"
+            ),
+            {"e": empresa, "p": producto, "u": usuario, "f": factura},
+        )
+
+
+def test_subir_f016_deja_las_empresas_sin_datos_y_exige_comprobante_en_las_ventas(alembic_cfg):
+    cfg, engine = alembic_cfg
+    _hasta_f015_con_stock(cfg, engine)
+
+    command.upgrade(cfg, F016)
+
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT nit, direccion, telefono FROM empresas")).all() == [(None, None, None)] * 2
+        assert conn.scalar(text("SELECT count(*) FROM movimientos_inventario WHERE factura_id IS NOT NULL")) == 0
+    with engine.begin() as conn:
+        with pytest.raises(Exception, match="ck_movimientos_factura"):
+            conn.execute(text("UPDATE movimientos_inventario SET tipo = 'venta'"))
+
+
+def test_bajar_f016_quita_los_comprobantes_y_las_ventas_quedan_como_ajustes(alembic_cfg):
+    cfg, engine = alembic_cfg
+    _hasta_f015_con_stock(cfg, engine)
+    command.upgrade(cfg, F016)
+    _una_venta(engine)
+
+    command.downgrade(cfg, F031)
+
+    for tabla in ("facturas", "factura_items", "pagos"):
+        assert not inspect(engine).has_table(tabla)
+    assert "nit" not in {c["name"] for c in inspect(engine).get_columns("empresas")}
+    with engine.connect() as conn:
+        venta = conn.execute(text("SELECT tipo, cantidad, nota FROM movimientos_inventario WHERE cantidad = -2")).one()
+        # La suma de los movimientos sigue igual al stock (f012).
+        descuadres = conn.scalar(
+            text(
+                "SELECT count(*) FROM products p WHERE p.stock <> "
+                "(SELECT COALESCE(SUM(cantidad), 0) FROM movimientos_inventario m WHERE m.product_id = p.id)"
+            )
+        )
+    assert venta == ("ajuste", -2, "Comprobante N.º 1 · Venta (al revertir f016)")
+    assert descuadres == 0
 
 
 # --- Las migraciones y los modelos describen la misma base ---

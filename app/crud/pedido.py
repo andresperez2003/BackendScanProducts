@@ -1,7 +1,7 @@
 """Pedidos de mostrador y a domicilio (f014).
 
-Facturar el mostrador y confirmar el domicilio (que también lo factura) llegan
-con f016; cancelar, con f015. Aquí: borradores, cambios de estado e historial.
+Aquí: borradores, cambios de estado, historial y cancelar (f015). Facturar el
+mostrador y confirmar el domicilio (que también lo factura) está en crud/factura.py (f016).
 """
 
 from datetime import UTC, datetime
@@ -92,7 +92,8 @@ def crear(db: Session, empresa_id: int, usuario_id: int, datos: PedidoCreate) ->
     # Bloquea la fila de la empresa hasta el commit: dos pedidos a la vez no
     # reciben el mismo número (el segundo espera y ve el del primero).
     empresa = db.scalar(
-        select(Empresa).where(Empresa.id == empresa_id).with_for_update(of=Empresa)
+        # NO KEY UPDATE, como al facturar (ver crud/factura.py): no choca con las claves foráneas.
+        select(Empresa).where(Empresa.id == empresa_id).with_for_update(of=Empresa, key_share=True)
     )
     cliente = _cliente(db, empresa_id, datos.cliente_id)
     ultimo = db.scalar(select(func.max(Pedido.numero)).where(Pedido.empresa_id == empresa_id))
@@ -202,7 +203,7 @@ def cancelar(db: Session, empresa_id: int, pedido_id: int, usuario: Usuario, mot
     """Cancela un pedido en borrador, con su motivo. No se borra: sigue en la lista.
 
     No hay stock que liberar: el borrador solo lo validó, no lo reservó (f014).
-    Lo facturado (incluido un domicilio confirmado o en camino) se anula con su factura (f021).
+    Lo facturado (incluido un domicilio confirmado o en camino) se anula con su comprobante (f021).
     """
     pedido = obtener(db, empresa_id, pedido_id, bloquear=True)
     if pedido.estado != "borrador":
@@ -226,8 +227,8 @@ def _por_que_no_se_cancela(pedido: Pedido) -> str:
     if pedido.estado == "facturado" or pedido.tipo == "domicilio":
         # Un domicilio confirmado, en camino o entregado ya está facturado (se factura al confirmar).
         return (
-            f"El pedido está {ESTADOS_TEXTO[pedido.estado]} y ya tiene factura: "
-            "para deshacerlo hay que anular la factura (f021)"
+            f"El pedido está {ESTADOS_TEXTO[pedido.estado]} y ya tiene comprobante de venta: "
+            "para deshacerlo hay que anular el comprobante (f021)"
         )
     return f"Un pedido {ESTADOS_TEXTO[pedido.estado]} no se puede cancelar"
 
@@ -261,16 +262,13 @@ def registrar_estado(pedido: Pedido, nuevo: str, usuario_id: int, nota: str | No
 def _por_que_no(pedido: Pedido, nuevo: str) -> str:
     desde, hacia = ESTADOS_TEXTO[pedido.estado], ESTADOS_TEXTO[nuevo]
     if nuevo in ("confirmado", "facturado"):
-        return (
-            f"El pedido pasa a {hacia} al facturarlo (POST /pedidos/{{id}}/facturar), "
-            "que llega con la factura (f016)"
-        )
+        return f"El pedido pasa a {hacia} al facturarlo (POST /pedidos/{{id}}/facturar)"
     if nuevo == "cancelado":
         return "Para cancelar un pedido se usa POST /pedidos/{id}/cancelar (f015)"
     if pedido.tipo == "mostrador":
         return f"Un pedido de mostrador no pasa de {desde} a {hacia}: solo se factura"
     if pedido.estado == "borrador":
-        return f"Un domicilio en borrador no pasa a {hacia}: primero se confirma, y eso se hace al facturarlo (f016)"
+        return f"Un domicilio en borrador no pasa a {hacia}: primero se confirma, y eso se hace al facturarlo"
     siguiente = SIGUIENTE.get((pedido.tipo, pedido.estado))
     if siguiente is None:
         return f"Un domicilio {desde} ya no cambia de estado"

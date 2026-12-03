@@ -230,6 +230,66 @@ class ProductoConMovimientos(AppError):
         )
 
 
+def pesos(valor: int) -> str:
+    """43500 → "$ 43.500" (como se escribe en Colombia)."""
+    return "$ " + f"{valor:,}".replace(",", ".")
+
+
+class PedidoNoFacturable(AppError):
+    """Solo se factura un pedido en borrador (f016)."""
+
+    status_code = 409
+
+
+class EmpresaSinDatosFiscales(AppError):
+    """Sin NIT o sin dirección no se factura: el comprobante los lleva en el encabezado (f016)."""
+
+    status_code = 409
+
+    def __init__(self, faltan: list[str]):
+        self.extra = {"codigo": "datos_empresa", "faltan": faltan}
+        nombres = " y ".join({"nit": "el NIT", "direccion": "la dirección"}[campo] for campo in faltan)
+        super().__init__(f"Para facturar falta {nombres} de la empresa: complétalo en Mi empresa")
+
+
+class ProductosNoDisponibles(AppError):
+    """Al facturar, uno o más productos están inactivos o no tienen stock (f016, f018).
+
+    Se informan todos juntos, para corregir el pedido de una vez.
+    """
+
+    status_code = 409
+
+    def __init__(self, productos: list[dict]):
+        self.extra = {"codigo": "productos_no_disponibles", "productos": productos}
+        if len(productos) == 1:
+            mensaje = productos[0]["mensaje"]
+        else:
+            mensaje = f"{len(productos)} productos no se pueden vender: " + "; ".join(p["mensaje"] for p in productos)
+        super().__init__(mensaje)
+
+
+class PagosInvalidos(AppError):
+    """Los pagos no cuadran con el total o con el saldo (f017)."""
+
+    status_code = 422
+
+
+class FacturaNoEncontrada(AppError):
+    """No existe o pertenece a otra empresa (no se revela cuál de los dos)."""
+
+    status_code = 404
+
+    def __init__(self):
+        super().__init__("Comprobante no encontrado")
+
+
+class FacturaSinSaldo(AppError):
+    """El comprobante ya está pagado (o anulado): no recibe más pagos (f017)."""
+
+    status_code = 409
+
+
 class ClienteNoEncontrado(AppError):
     """No existe o pertenece a otra empresa (no se revela cuál de los dos)."""
 

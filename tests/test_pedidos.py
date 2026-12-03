@@ -484,7 +484,7 @@ def test_lo_facturado_no_se_cancela_se_anula_la_factura(client, headers_auth, db
     respuesta = _cancelar(client, headers_auth, pedido["id"])
 
     assert respuesta.status_code == 409
-    assert "anular la factura" in respuesta.json()["detail"]
+    assert "anular el comprobante" in respuesta.json()["detail"]
     db.expire_all()
     assert db.get(Pedido, pedido["id"]).estado == estado
 

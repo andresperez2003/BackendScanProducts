@@ -5,6 +5,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from app.schemas.cliente import Telefono
 from app.schemas.comun import Id
+from app.schemas.factura import FacturaResumen
 from app.schemas.inventario import UsuarioResumen
 from app.schemas.product import PRECIO_MAX
 
@@ -133,6 +134,8 @@ class PedidoRead(BaseModel):
     motivo_cancelacion: str | None
     cancelador: UsuarioResumen | None
     cancelado_en: datetime | None
+    # f016: su comprobante, si ya se facturó.
+    factura: FacturaResumen | None
     items: list[ItemPedidoRead]
     subtotal: int
     iva_total: int

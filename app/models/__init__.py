@@ -1,6 +1,7 @@
 from app.models.administrador import Administrador
 from app.models.cliente import Cliente
 from app.models.empresa import Empresa
+from app.models.factura import Factura, FacturaItem, Pago
 from app.models.intento_login import IntentoLogin
 from app.models.lectura_foto import LecturaFoto
 from app.models.movimiento import MovimientoInventario
@@ -15,9 +16,12 @@ __all__ = [
     "Administrador",
     "Cliente",
     "Empresa",
+    "Factura",
+    "FacturaItem",
     "IntentoLogin",
     "LecturaFoto",
     "MovimientoInventario",
+    "Pago",
     "Pedido",
     "PedidoHistorial",
     "PedidoItem",

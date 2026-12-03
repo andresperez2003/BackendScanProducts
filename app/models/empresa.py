@@ -38,4 +38,9 @@ class Empresa(Base):
     # True: a todos los productos; False: solo a los que tienen aplica_iva.
     iva_todos: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
+    # Datos para el comprobante de venta (f016). NIT y dirección son obligatorios para facturar.
+    nit: Mapped[str | None] = mapped_column(String(20))
+    direccion: Mapped[str | None] = mapped_column(String(200))
+    telefono: Mapped[str | None] = mapped_column(String(20))
+
     plan: Mapped[Plan | None] = relationship()

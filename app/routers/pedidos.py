@@ -1,7 +1,7 @@
 """Pedidos de mostrador y a domicilio (f014). Administradores y cajeros pueden todo esto,
 salvo cancelar: el cajero solo cancela los borradores que él creó (f015).
 
-Facturar (y con eso confirmar un domicilio) llega con f016.
+Facturar (y con eso confirmar un domicilio) crea su comprobante de venta (f016).
 """
 
 from datetime import datetime
@@ -10,10 +10,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from app.crud import factura as crud_factura
 from app.crud import pedido as crud_pedido
 from app.dependency import get_db, get_usuario_actual
 from app.models.usuario import Usuario
 from app.schemas.comun import IdPath, IdQuery
+from app.schemas.factura import FacturaDetalle, Facturar
 from app.schemas.pedido import (
     CambioEstado,
     Cancelacion,
@@ -101,3 +103,21 @@ def cancelar_pedido(
     está cancelado. 403 si un cajero intenta cancelar un pedido que no creó él.
     """
     return crud_pedido.cancelar(db, usuario.empresa_id, pedido_id, usuario, datos.motivo)
+
+
+@router.post("/{pedido_id}/facturar", response_model=FacturaDetalle, status_code=201)
+def facturar_pedido(
+    pedido_id: IdPath,
+    datos: Facturar,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_actual),
+):
+    """Crea el comprobante de venta del pedido en borrador (f016), con sus pagos (f017),
+    y descuenta el stock (f018). El mostrador queda facturado; el domicilio, confirmado.
+
+    Todo o nada: si algo falla no se guarda nada ni se gasta el número.
+    409: el pedido no está en borrador · faltan el NIT o la dirección de la empresa ·
+    un producto está inactivo o sin stock (`productos` con el detalle de todos).
+    422: los pagos superan el total, o "Consumidor final" no paga el total.
+    """
+    return crud_factura.facturar(db, usuario.empresa_id, pedido_id, usuario.id, datos)

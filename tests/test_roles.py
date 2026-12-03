@@ -105,6 +105,10 @@ PERMITIDO = [
     ("POST", "/pedidos/", {"tipo": "mostrador", "items": [{"product_id": "{product}", "cantidad": 1}]}, 201),
     ("PUT", "/pedidos/{pedido}", {"tipo": "mostrador", "items": [{"product_id": "{product}", "cantidad": 2}]}, 200),
     ("POST", "/pedidos/{pedido}/estado", {"estado": "en_camino"}, 409),
+    # f016/f017: el cajero factura y cobra (aquí la empresa no tiene NIT: 409 de datos, no de permiso).
+    ("POST", "/pedidos/{pedido}/facturar", {"pagos": []}, 409),
+    ("GET", "/facturas/", None, 200),
+    ("POST", "/facturas/999999/pagos", {"pagos": [{"metodo": "tarjeta", "monto": 1}]}, 404),
 ]
 
 

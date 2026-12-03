@@ -1,6 +1,8 @@
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+from app.schemas.cliente import Telefono, error_de_documento, normalizar_documento
 
 USUARIO_MAX = 50
 CONTRASENA_MIN = 8
@@ -13,6 +15,28 @@ Contrasena = Annotated[str, Field(min_length=CONTRASENA_MIN, max_length=CONTRASE
 PorcentajeIva = Annotated[int, Field(ge=0, le=100)]
 
 
+def _nit(texto: str | None) -> str | None:
+    """Como el NIT de un cliente (f013): '900.123.456-7' → '900123456-7'."""
+    if texto is None or not texto.strip():
+        return None
+    numero = normalizar_documento(texto)
+    error = error_de_documento("NIT", numero)
+    if error:
+        raise ValueError(error)
+    return numero
+
+
+def _opcional(texto: str | None) -> str | None:
+    if texto is None:
+        return None
+    return texto.strip() or None
+
+
+# Datos para el comprobante de venta (f016). Vacío = sin dato.
+Nit = Annotated[str | None, Field(default=None, max_length=20), AfterValidator(_nit)]
+Direccion = Annotated[str | None, Field(default=None, max_length=200), AfterValidator(_opcional)]
+
+
 class EmpresaCreate(BaseModel):
     """Registro público: crea la empresa y su primer usuario administrador."""
 
@@ -22,7 +46,8 @@ class EmpresaCreate(BaseModel):
 
 
 class EmpresaUpdate(BaseModel):
-    """PUT reemplaza todo: si no se mandan los campos del IVA, queda desactivado."""
+    """PUT reemplaza todo: si no se mandan los campos del IVA, queda desactivado,
+    y si no se mandan el NIT, la dirección o el teléfono, quedan vacíos."""
 
     # forbid: el usuario y la contraseña ya no son de la empresa sino de cada
     # usuario (f010): mandarlos aquí da 422 en vez de ignorarse en silencio.
@@ -33,6 +58,10 @@ class EmpresaUpdate(BaseModel):
     iva_activo: bool = False
     iva_porcentaje: PorcentajeIva | None = None
     iva_todos: bool = True
+    # f016
+    nit: Nit = None
+    direccion: Direccion = None
+    telefono: Telefono = None
 
     @model_validator(mode="after")
     def _porcentaje_si_activo(self):
@@ -50,6 +79,10 @@ class EmpresaPatch(BaseModel):
     iva_activo: bool | None = None
     iva_porcentaje: PorcentajeIva | None = None
     iva_todos: bool | None = None
+    # f016. Aquí null no cambia nada; para borrarlos se usa PUT.
+    nit: Nit = None
+    direccion: Direccion = None
+    telefono: Telefono = None
 
 
 class CambioContrasena(BaseModel):
@@ -65,3 +98,6 @@ class EmpresaRead(BaseModel):
     iva_activo: bool
     iva_porcentaje: int | None
     iva_todos: bool
+    nit: str | None
+    direccion: str | None
+    telefono: str | None

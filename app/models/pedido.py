@@ -14,6 +14,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 from app.iva import iva_de
 from app.models.cliente import Cliente
+from app.models.factura import Factura  # noqa: F401  (para la relación)
 from app.models.product import Product
 from app.models.usuario import Usuario
 
@@ -26,6 +27,7 @@ class Pedido(Base):
 
     Mostrador: borrador → facturado. Domicilio: borrador → confirmado (se
     factura al confirmar, f016) → en_camino → entregado. Ambos: cancelado (f015).
+    Facturar está en app/crud/factura.py.
     """
 
     __tablename__ = "pedidos"
@@ -84,6 +86,10 @@ class Pedido(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
         order_by="PedidoHistorial.id",
+    )
+    # f016: su comprobante, si ya se facturó (solo lectura desde aquí).
+    factura: Mapped["Factura | None"] = relationship(  # noqa: F821
+        primaryjoin="Pedido.id == foreign(Factura.pedido_id)", viewonly=True, uselist=False, lazy="selectin"
     )
 
     @property

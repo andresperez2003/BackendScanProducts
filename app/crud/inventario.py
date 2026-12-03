@@ -28,8 +28,10 @@ def bloquear_producto(db: Session, empresa_id: int, product_id: int) -> Product:
     product = db.scalar(
         select(Product)
         .where(Product.id == product_id, Product.empresa_id == empresa_id)
-        # Solo la fila del producto, no la del proveedor.
-        .with_for_update(of=Product)
+        # Solo la fila del producto, no la del proveedor. NO KEY UPDATE (key_share):
+        # dos movimientos del mismo producto se esperan, pero no frena las claves
+        # foráneas que apuntan al producto (ítems de pedidos y comprobantes).
+        .with_for_update(of=Product, key_share=True)
         .execution_options(populate_existing=True)
     )
     if product is None:
@@ -45,8 +47,11 @@ def registrar(
     cantidad: int,
     usuario_id: int,
     nota: str | None = None,
+    factura=None,
 ) -> MovimientoInventario:
     """Suma `cantidad` (con signo) al stock y deja el movimiento. No hace commit.
+
+    `factura`: el comprobante de una venta (f018); entradas y ajustes no llevan.
 
     El producto ya debe estar bloqueado con `bloquear_producto` (o ser nuevo).
     409 si quedaría negativo o por encima del máximo.
@@ -68,6 +73,7 @@ def registrar(
         saldo=nuevo,
         usuario_id=usuario_id,
         nota=nota,
+        factura=factura,
     )
     db.add(movimiento)
     return movimiento
