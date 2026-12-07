@@ -34,7 +34,8 @@ def _opcional(texto: str | None) -> str | None:
     return texto.strip() or None
 
 
-def _correo(texto: str | None) -> str | None:
+def normalizar_correo(texto: str | None) -> str | None:
+    """'  Ana@Correo.CO ' → 'ana@correo.co'; vacío → None. También para los usuarios (f032)."""
     texto = _opcional(texto)
     if texto is None:
         return None
@@ -53,7 +54,7 @@ def _telefono(texto: str | None) -> str | None:
 Nombre = Annotated[str, AfterValidator(str.strip), Field(min_length=1, max_length=100)]
 NumeroDocumento = Annotated[str, Field(min_length=1, max_length=30), AfterValidator(normalizar_documento)]
 Telefono = Annotated[str | None, Field(default=None, max_length=30), AfterValidator(_telefono)]
-Correo = Annotated[str | None, Field(default=None, max_length=254), AfterValidator(_correo)]
+Correo = Annotated[str | None, Field(default=None, max_length=254), AfterValidator(normalizar_correo)]
 Direccion = Annotated[str | None, Field(default=None, max_length=200), AfterValidator(_opcional)]
 
 

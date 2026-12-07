@@ -133,6 +133,30 @@ class RestablecerPropiaContrasena(AppError):
         super().__init__('Para cambiar tu propia contraseña usa "Cambiar contraseña"')
 
 
+ADMIN_SIN_CORREO = "Un administrador necesita correo: es por donde recupera su contraseña"
+
+
+class AdministradorSinCorreo(AppError):
+    """f032: un administrador activo tiene que tener correo (por ahí recupera su contraseña)."""
+
+    status_code = 422
+
+    def __init__(self):
+        super().__init__(ADMIN_SIN_CORREO)
+
+
+class EnlaceRecuperacionInvalido(AppError):
+    """f032: el enlace no existe, ya se usó, venció o su usuario está desactivado.
+
+    Un solo mensaje para todos los casos: no revela si el token alguna vez existió.
+    """
+
+    status_code = 400
+
+    def __init__(self):
+        super().__init__("El enlace para restablecer la contraseña no es válido o ya venció. Pide uno nuevo")
+
+
 class ProveedorNoEncontrado(AppError):
     """No existe o pertenece a otra empresa (no se revela cuál de los dos)."""
 

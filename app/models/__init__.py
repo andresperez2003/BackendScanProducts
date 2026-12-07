@@ -8,6 +8,7 @@ from app.models.movimiento import MovimientoInventario
 from app.models.pedido import Pedido, PedidoHistorial, PedidoItem
 from app.models.plan import Plan
 from app.models.product import Product
+from app.models.recuperacion import RecuperacionContrasena
 from app.models.supplier import Supplier
 from app.models.tracking import Tracking
 from app.models.usuario import Usuario
@@ -27,6 +28,7 @@ __all__ = [
     "PedidoItem",
     "Plan",
     "Product",
+    "RecuperacionContrasena",
     "Supplier",
     "Tracking",
     "Usuario",

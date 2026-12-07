@@ -68,10 +68,10 @@ SOLO_ADMIN = [
     ("DELETE", "/trackings/{tracking}", None),
     ("POST", "/products/{product}/ajustes", {"cantidad": 5, "motivo": "Conteo"}),
     ("GET", "/usuarios/", None),
-    ("POST", "/usuarios/", {"nombre": "Yo", "usuario": "yo_admin", "contrasena": "clave-1234", "rol": "admin"}),
+    ("POST", "/usuarios/", {"nombre": "Yo", "usuario": "yo_admin", "contrasena": "clave-1234", "rol": "admin", "correo": "yo@empresa.co"}),
     ("GET", "/usuarios/{admin}", None),
-    ("PUT", "/usuarios/{cajero}", {"nombre": "Yo", "usuario": "cajero_uno", "rol": "admin", "activo": True}),
-    ("PATCH", "/usuarios/{cajero}", {"rol": "admin"}),
+    ("PUT", "/usuarios/{cajero}", {"nombre": "Yo", "usuario": "cajero_uno", "rol": "admin", "activo": True, "correo": "yo@empresa.co"}),
+    ("PATCH", "/usuarios/{cajero}", {"rol": "admin", "correo": "yo@empresa.co"}),
     ("POST", "/usuarios/{admin}/restablecer-contrasena", {"contrasena_nueva": "hackeada-1"}),
     # f013: el cajero no desactiva ni elimina clientes.
     ("PATCH", "/clientes/{cliente}", {"activo": False}),

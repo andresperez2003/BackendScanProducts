@@ -295,6 +295,7 @@ def test_me_con_token(client, empresa_existente, admin_uno, headers_auth):
         "id": admin_uno.id,
         "nombre": "empresa_uno",
         "usuario": "empresa_uno",
+        "correo": "uno@empresa.co",
         "rol": "admin",
         "activo": True,
         "created_at": None,

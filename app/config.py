@@ -45,11 +45,42 @@ class Settings(BaseSettings):
     soporte_whatsapp: str | None = None
     soporte_correo: str | None = None
 
+    # Correos de la app (f032: recuperar contraseña). Con Gmail: smtp.gmail.com,
+    # puerto 587, la cuenta y una "contraseña de aplicación" (no la de la cuenta).
+    smtp_host: str = "smtp.gmail.com"
+    smtp_puerto: int = 587
+    smtp_usuario: str | None = None
+    smtp_contrasena: str | None = None
+    # Quién aparece como remitente; si no se define, la cuenta de SMTP.
+    smtp_remitente: str | None = None
+    smtp_timeout_segundos: float = 15
+    # Solo en local (docker-compose.yml): sin SMTP, el correo se escribe en el log
+    # de la API para poder probar el enlace. Nunca en producción: el enlace da
+    # acceso a la cuenta.
+    correo_en_consola: bool = False
+    # Dirección del frontend para armar el enlace del correo. Si no se define,
+    # la primera de CORS_ORIGINS (que es el frontend).
+    frontend_url: str | None = None
+    minutos_enlace_recuperacion: int = 30
+    # Máximo de enlaces por usuario por hora: nadie puede llenarle la bandeja a otro.
+    max_recuperaciones_por_hora: int = 3
+
     @property
     def cors_origins_lista(self) -> list[str]:
         # Sin "/" final: el navegador manda el origen sin ella y CORS compara el
         # texto exacto (copiar la URL de Vercel con la barra bloqueaba todo).
         return [origen.strip().rstrip("/") for origen in self.cors_origins.split(",") if origen.strip()]
+
+    @property
+    def smtp_configurado(self) -> bool:
+        return bool(self.smtp_usuario and self.smtp_contrasena)
+
+    @property
+    def url_frontend(self) -> str:
+        if self.frontend_url:
+            return self.frontend_url.rstrip("/")
+        origenes = self.cors_origins_lista
+        return origenes[0] if origenes else "http://localhost:5173"
 
     @model_validator(mode="after")
     def _hay_conexion(self):

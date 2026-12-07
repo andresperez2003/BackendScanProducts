@@ -10,7 +10,7 @@ SIN_IVA = {"iva_activo": False, "iva_porcentaje": None, "iva_todos": True, "nit"
 
 
 def _datos(**cambios):
-    datos = {"nombre": "Empresa Dos", "usuario": "empresa_dos", "contrasena": "clave1234"}
+    datos = {"nombre": "Empresa Dos", "usuario": "empresa_dos", "correo": "dos@empresa.co", "contrasena": "clave1234"}
     return datos | cambios
 
 

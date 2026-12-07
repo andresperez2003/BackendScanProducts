@@ -16,7 +16,7 @@ def crear(db: Session, datos: EmpresaCreate) -> Empresa:
     crud_plan.asignar_demo(db, empresa)
     db.add(empresa)
     # El nombre de la persona empieza siendo su usuario; se cambia en /usuarios.
-    db.add(crud_usuario.nuevo(empresa, datos.usuario, datos.usuario, datos.contrasena, "admin"))
+    db.add(crud_usuario.nuevo(empresa, datos.usuario, datos.usuario, datos.contrasena, "admin", datos.correo))
     # f013: toda empresa tiene su cliente "Consumidor final" para las ventas sin datos.
     final = consumidor_final()
     final.empresa = empresa

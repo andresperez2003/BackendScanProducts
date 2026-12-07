@@ -24,6 +24,11 @@ class Usuario(Base):
     empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id", ondelete="CASCADE"), index=True)
     nombre: Mapped[str] = mapped_column(String(100))
     usuario: Mapped[str] = mapped_column(String(50), unique=True)
+    # f032: a donde llega el enlace para recuperar la contraseña. Obligatorio
+    # para los administradores (lo exigen los schemas y el CRUD, no la base:
+    # los administradores de antes no lo tienen). No es único: una persona
+    # puede llevar varias empresas con el mismo correo.
+    correo: Mapped[str | None] = mapped_column(String(254), index=True)
     contrasena: Mapped[str] = mapped_column(String(255))
     rol: Mapped[str] = mapped_column(String(10))
     activo: Mapped[bool] = mapped_column(default=True, server_default="true")

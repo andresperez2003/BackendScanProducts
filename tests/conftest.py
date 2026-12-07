@@ -109,7 +109,7 @@ def crear_usuario(db, empresa_id: int, usuario: str, rol: str = "cajero", contra
 def empresa_existente(client):
     respuesta = client.post(
         "/empresas/",
-        json={"nombre": "Empresa Uno", "usuario": "empresa_uno", "contrasena": "secreta123"},
+        json={"nombre": "Empresa Uno", "usuario": "empresa_uno", "correo": "uno@empresa.co", "contrasena": "secreta123"},
     )
     assert respuesta.status_code == 201
     return respuesta.json()
@@ -143,7 +143,7 @@ def headers_otra_empresa(client, db):
     """Token del administrador de una segunda empresa, para probar que no ve datos ajenos."""
     respuesta = client.post(
         "/empresas/",
-        json={"nombre": "Empresa Ajena", "usuario": "empresa_ajena", "contrasena": "clave1234"},
+        json={"nombre": "Empresa Ajena", "usuario": "empresa_ajena", "correo": "ajena@empresa.co", "contrasena": "clave1234"},
     )
     assert respuesta.status_code == 201
     return headers_de(usuario_de(db, "empresa_ajena").id)

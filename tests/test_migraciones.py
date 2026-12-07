@@ -2,7 +2,7 @@
 
 Crea la base "scanproducts_migraciones", la lleva hasta antes de cada cambio,
 mete datos como estaban entonces y comprueba la subida y la bajada:
-empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012), clientes (f013), pedidos (f014), cancelar pedidos (f015), stock por producto (f031) y comprobante de venta (f016–f018).
+empresas a usuarios (f010), precios e IVA (f011), stock por lote (f012), clientes (f013), pedidos (f014), cancelar pedidos (f015), stock por producto (f031), comprobante de venta (f016–f018) y recuperar contraseña (f032).
 """
 
 import pytest
@@ -27,6 +27,7 @@ F014 = "c4f6b8d0e2a3"
 F015 = "d5a7c9e1f3b4"
 F031 = "e6b8d0f2a4c5"
 F016 = "f7c9e1a3b5d7"
+F032 = "a8d0f2b4c6e8"
 
 
 def _url(nombre_db: str) -> str:
@@ -559,6 +560,53 @@ def test_bajar_f016_quita_los_comprobantes_y_las_ventas_quedan_como_ajustes(alem
         )
     assert venta == ("ajuste", -2, "Comprobante N.º 1 · Venta (al revertir f016)")
     assert descuadres == 0
+
+
+# --- f032: recuperar contraseña ---
+
+
+def _hasta_f016_con_usuarios(cfg, engine) -> None:
+    _hasta_f015_con_stock(cfg, engine)
+    command.upgrade(cfg, F016)
+
+
+def test_subir_f032_deja_a_los_usuarios_sin_correo_y_pueden_entrar(alembic_cfg):
+    cfg, engine = alembic_cfg
+    _hasta_f016_con_usuarios(cfg, engine)
+    with engine.connect() as conn:
+        antes = conn.execute(text("SELECT id, usuario, contrasena, version_token FROM usuarios ORDER BY id")).all()
+
+    command.upgrade(cfg, F032)
+
+    with engine.connect() as conn:
+        despues = conn.execute(
+            text("SELECT id, usuario, contrasena, version_token, correo FROM usuarios ORDER BY id")
+        ).all()
+    assert antes
+    assert [tuple(fila[:4]) for fila in despues] == [tuple(fila) for fila in antes]
+    assert {fila.correo for fila in despues} == {None}
+    assert inspect(engine).has_table("recuperaciones_contrasena")
+
+
+def test_bajar_f032_quita_los_correos_y_los_enlaces(alembic_cfg):
+    cfg, engine = alembic_cfg
+    _hasta_f016_con_usuarios(cfg, engine)
+    command.upgrade(cfg, F032)
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE usuarios SET correo = 'dueno@x.co'"))
+        conn.execute(
+            text(
+                "INSERT INTO recuperaciones_contrasena (usuario_id, token_hash, expira_en) "
+                "SELECT id, md5(id::text) || md5(usuario), now() FROM usuarios"
+            )
+        )
+
+    command.downgrade(cfg, F016)
+
+    assert not inspect(engine).has_table("recuperaciones_contrasena")
+    assert "correo" not in {c["name"] for c in inspect(engine).get_columns("usuarios")}
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM usuarios")) > 0
 
 
 # --- Las migraciones y los modelos describen la misma base ---

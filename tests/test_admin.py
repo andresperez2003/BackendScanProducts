@@ -71,7 +71,7 @@ def test_login_bloquea_tras_5_fallos(client, admin):
 
 
 def test_el_bloqueo_del_admin_no_bloquea_a_una_empresa_con_el_mismo_usuario(client, admin):
-    client.post("/empresas/", json={"nombre": "Otra", "usuario": "jefe", "contrasena": "secreta123"})
+    client.post("/empresas/", json={"nombre": "Otra", "usuario": "jefe", "correo": "jefe@otra.co", "contrasena": "secreta123"})
     for _ in range(5):
         _login(client, "jefe", "otra-clave")
 

@@ -2,7 +2,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.cliente import Telefono, error_de_documento, normalizar_documento
+from app.schemas.cliente import Telefono, error_de_documento, normalizar_correo, normalizar_documento
 
 USUARIO_MAX = 50
 CONTRASENA_MIN = 8
@@ -13,6 +13,18 @@ Nombre = Annotated[str, Field(min_length=1, max_length=100)]
 Usuario = Annotated[str, Field(min_length=1, max_length=USUARIO_MAX)]
 Contrasena = Annotated[str, Field(min_length=CONTRASENA_MIN, max_length=CONTRASENA_MAX)]
 PorcentajeIva = Annotated[int, Field(ge=0, le=100)]
+
+
+def _correo_obligatorio(texto: str) -> str:
+    correo = normalizar_correo(texto)
+    if correo is None:
+        raise ValueError("El correo es obligatorio")
+    return correo
+
+
+# f032: el correo de un administrador, por donde recupera su contraseña.
+# Mismo formato que el de los clientes (f013), guardado en minúsculas.
+CorreoObligatorio = Annotated[str, Field(max_length=254), AfterValidator(_correo_obligatorio)]
 
 
 def _nit(texto: str | None) -> str | None:
@@ -42,6 +54,8 @@ class EmpresaCreate(BaseModel):
 
     nombre: Nombre
     usuario: Usuario
+    # f032: obligatorio, porque es el administrador.
+    correo: CorreoObligatorio
     contrasena: Contrasena
 
 

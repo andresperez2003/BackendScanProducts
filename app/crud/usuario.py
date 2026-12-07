@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.crud import intento_login as crud_intentos
 from app.exceptions import (
+    AdministradorSinCorreo,
     ContrasenaActualIncorrecta,
     CredencialesInvalidas,
     RestablecerPropiaContrasena,
@@ -28,9 +29,12 @@ from app.schemas.usuario import UsuarioCreate
 from app.security import hashear_contrasena, verificar_contrasena
 
 
-def nuevo(empresa: Empresa, nombre: str, usuario: str, contrasena: str, rol: str) -> Usuario:
+def nuevo(empresa: Empresa, nombre: str, usuario: str, contrasena: str, rol: str, correo: str | None = None) -> Usuario:
     """Arma un usuario sin guardarlo (el registro lo guarda junto con la empresa)."""
-    return Usuario(empresa=empresa, nombre=nombre, usuario=usuario, contrasena=hashear_contrasena(contrasena), rol=rol)
+    return Usuario(
+        empresa=empresa, nombre=nombre, usuario=usuario, correo=correo,
+        contrasena=hashear_contrasena(contrasena), rol=rol,
+    )
 
 
 def obtener(db: Session, usuario_id: int) -> Usuario | None:
@@ -58,7 +62,7 @@ def listar(db: Session, empresa_id: int) -> list[Usuario]:
 
 def crear(db: Session, empresa_id: int, datos: UsuarioCreate) -> Usuario:
     empresa = db.get(Empresa, empresa_id)
-    usuario = nuevo(empresa, datos.nombre, datos.usuario, datos.contrasena, datos.rol)
+    usuario = nuevo(empresa, datos.nombre, datos.usuario, datos.contrasena, datos.rol, datos.correo)
     db.add(usuario)
     _guardar(db, datos.usuario)
     db.refresh(usuario)
@@ -99,6 +103,20 @@ def cambiar_contrasena(db: Session, usuario: Usuario, contrasena_actual: str, co
     db.commit()
 
 
+def cambiar_correo(db: Session, usuario: Usuario, contrasena: str, correo: str) -> Usuario:
+    """El propio correo (f032). Pide la contraseña, con el mismo bloqueo que el
+    login: con un token robado no se puede poner otro correo y recuperar la cuenta."""
+    crud_intentos.verificar_no_bloqueado(db, usuario.usuario)
+    if not verificar_contrasena(contrasena, usuario.contrasena):
+        crud_intentos.registrar_fallo(db, usuario.usuario)
+        raise ContrasenaActualIncorrecta()
+    crud_intentos.limpiar(db, usuario.usuario)
+    usuario.correo = correo
+    db.commit()
+    db.refresh(usuario)
+    return usuario
+
+
 # ---------------------------------------------------------------- administrador de la empresa
 
 
@@ -123,6 +141,11 @@ def actualizar(db: Session, admin: Usuario, usuario_id: int, cambios: dict) -> U
         usuario.version_token += 1  # cierra sus sesiones abiertas
     for campo, valor in cambios.items():
         setattr(usuario, campo, valor)
+    # f032: un administrador activo recupera su contraseña por correo. Los de
+    # antes de f032 no lo tienen: al editarlos hay que ponérselo.
+    if usuario.es_admin and usuario.activo and not usuario.correo:
+        db.rollback()
+        raise AdministradorSinCorreo()
     _guardar(db, usuario.usuario)
     db.refresh(usuario)
     return usuario

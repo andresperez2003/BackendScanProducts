@@ -1,4 +1,4 @@
-"""p029 · Operaciones simultáneas y datos confirmados (f012, f014, f016, f018, f031).
+"""p029 · Operaciones simultáneas y datos confirmados (f012, f014, f016, f018, f031, f032).
 
 A diferencia del resto, estos tests necesitan datos confirmados (commit) y
 varias conexiones a la vez: cada uno crea su empresa y la borra al terminar.
@@ -33,7 +33,7 @@ def producto_de_uno(engine):
     """Un producto con 1 unidad, confirmado en la base. Devuelve (empresa_id, usuario_id, product_id)."""
     with Session(engine) as db:
         empresa = crud_empresa.crear(
-            db, EmpresaCreate(nombre="Concurrencia", usuario=USUARIO, contrasena="clave-concurrencia")
+            db, EmpresaCreate(nombre="Concurrencia", usuario=USUARIO, correo="concurrencia@empresa.co", contrasena="clave-concurrencia")
         )
         usuario = db.query(Usuario).filter_by(usuario=USUARIO).one()
         proveedor = crud_supplier.crear(db, empresa.id, SupplierCreate(name="P"))
@@ -326,3 +326,56 @@ def test_una_venta_espera_al_ajuste_del_mismo_producto(engine, producto_de_uno):
         assert db.get(Product, product_id).stock == 0
         suma = db.scalar(select(func.sum(MovimientoInventario.cantidad)).where(MovimientoInventario.product_id == product_id))
         assert suma == 0
+
+
+# --- f032: el mismo enlace para restablecer la contraseña, dos veces a la vez ---
+
+
+@pytest.fixture
+def enlace_confirmado(engine, monkeypatch):
+    """Un enlace de recuperación confirmado en la base. Devuelve (usuario_id, token)."""
+    from app.crud import recuperacion as crud_recuperacion
+
+    with Session(engine) as db:
+        empresa = crud_empresa.crear(
+            db, EmpresaCreate(nombre="Recuperar", usuario="concurrencia_recuperar", correo="r@x.co", contrasena="clave-vieja-1")
+        )
+        [enlace] = crud_recuperacion.pedir(db, "concurrencia_recuperar")
+        usuario_id = db.query(Usuario).filter_by(usuario="concurrencia_recuperar").one().id
+        empresa_id = empresa.id
+    yield usuario_id, enlace.enlace.split("#token=")[1]
+    with Session(engine) as db:
+        crud_empresa.eliminar(db, empresa_id)
+
+
+def test_el_mismo_enlace_dos_veces_a_la_vez_solo_sirve_una(engine, enlace_confirmado):
+    """Sin el bloqueo de la fila, los dos leerían "sin usar" y los dos cambiarían la contraseña."""
+    from app.crud import recuperacion as crud_recuperacion
+    from app.exceptions import EnlaceRecuperacionInvalido
+    from app.security import verificar_contrasena
+
+    usuario_id, token = enlace_confirmado
+    resultado = {}
+
+    def segundo():
+        with Session(engine) as db:
+            try:
+                crud_recuperacion.restablecer(db, token, "clave-de-b-2")
+                resultado["b"] = "pasó"
+            except EnlaceRecuperacionInvalido as error:
+                resultado["b"] = error.status_code
+
+    with Session(engine) as db_a:
+        # A ya tomó el enlace (como lo hace restablecer) y todavía no confirma.
+        recuperacion = crud_recuperacion._vigente(db_a, token, bloquear=True)
+        hilo = threading.Thread(target=segundo)
+        hilo.start()
+        hilo.join(timeout=0.5)
+        assert hilo.is_alive(), "B no esperó el bloqueo del enlace"
+        recuperacion.usado_en = func.now()
+        db_a.commit()
+
+    hilo.join(timeout=10)
+    assert resultado["b"] == 400
+    with Session(engine) as db:
+        assert verificar_contrasena("clave-vieja-1", db.get(Usuario, usuario_id).contrasena)

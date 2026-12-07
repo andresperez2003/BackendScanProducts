@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from app.crud import plan as crud_plan
+from app.crud import recuperacion as crud_recuperacion
 from app.crud import usuario as crud_usuario
 from app.dependency import get_db, get_empresa_actual, get_empresa_admin, get_usuario_actual
 from app.models.empresa import Empresa
@@ -10,7 +11,15 @@ from app.models.usuario import Usuario
 from app.schemas.auth import Token
 from app.schemas.empresa import CambioContrasena
 from app.schemas.plan import PlanDisponible, PlanRead
-from app.schemas.usuario import Sesion
+from app.schemas.usuario import (
+    CambioCorreo,
+    EnlaceRecuperacion,
+    Mensaje,
+    RecuperarContrasena,
+    RestablecerConEnlace,
+    Sesion,
+    UsuarioRead,
+)
 from app.security import crear_token
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -64,3 +73,56 @@ def cambiar_contrasena(
     """
     crud_usuario.cambiar_contrasena(db, usuario, datos.contrasena_actual, datos.contrasena_nueva)
     return Token(access_token=crear_token(usuario.id, usuario.version_token))
+
+
+@router.post("/cambiar-correo", response_model=UsuarioRead)
+def cambiar_correo(
+    datos: CambioCorreo,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_actual),
+):
+    """El propio correo, a donde llega el enlace para recuperar la contraseña (f032).
+
+    Pide la contraseña: 400 si es incorrecta (cuenta para el bloqueo) · 429 bloqueado.
+    """
+    return crud_usuario.cambiar_correo(db, usuario, datos.contrasena, datos.correo)
+
+
+# ---------------------------------------------------------------- recuperar la contraseña (f032)
+
+MENSAJE_RECUPERAR = (
+    "Si los datos corresponden a una cuenta activa con correo, te enviamos un enlace "
+    "para restablecer la contraseña. Revisa tu bandeja de entrada y la de spam"
+)
+
+
+@router.post("/recuperar-contrasena", response_model=Mensaje, status_code=202)
+def recuperar_contrasena(datos: RecuperarContrasena, tareas: BackgroundTasks, db: Session = Depends(get_db)):
+    """Envía por correo un enlace para restablecer la contraseña.
+
+    Con el nombre de usuario o con el correo. Responde siempre lo mismo, exista
+    o no la cuenta: así nadie averigua qué usuarios o correos están registrados.
+    El correo sale después de responder.
+    """
+    enlaces = crud_recuperacion.pedir(db, datos.usuario_o_correo)
+    if enlaces:
+        tareas.add_task(crud_recuperacion.enviar_enlaces, enlaces)
+    return Mensaje(detail=MENSAJE_RECUPERAR)
+
+
+@router.post("/restablecer-contrasena/validar", status_code=204)
+def validar_enlace(datos: EnlaceRecuperacion, db: Session = Depends(get_db)):
+    """204 si el enlace todavía sirve; 400 si no existe, ya se usó o venció.
+
+    Para avisar antes de que la persona escriba la contraseña nueva. No dice de quién es.
+    """
+    crud_recuperacion.validar(db, datos.token)
+
+
+@router.post("/restablecer-contrasena", status_code=204)
+def restablecer_contrasena(datos: RestablecerConEnlace, db: Session = Depends(get_db)):
+    """Contraseña nueva con el enlace del correo. Cierra todas las sesiones del usuario.
+
+    400 si el enlace no sirve · 422 si la contraseña no cumple las reglas.
+    """
+    crud_recuperacion.restablecer(db, datos.token, datos.contrasena_nueva)

@@ -85,7 +85,7 @@ def test_sin_demo_activa_la_empresa_nueva_queda_sin_plan(client, db, planes):
     db.commit()
 
     respuesta = client.post(
-        "/empresas/", json={"nombre": "Nueva", "usuario": "nueva", "contrasena": "secreta123"}
+        "/empresas/", json={"nombre": "Nueva", "usuario": "nueva", "correo": "nueva@empresa.co", "contrasena": "secreta123"}
     )
 
     assert db.get(Empresa, respuesta.json()["id"]).plan_id is None

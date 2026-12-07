@@ -68,7 +68,8 @@ def test_crear_sin_rol_es_cajero(client, headers_auth):
 
 
 def test_crear_administrador(client, headers_auth):
-    assert client.post(URL, json=_nuevo(rol="admin"), headers=headers_auth).json()["rol"] == "admin"
+    datos = _nuevo(rol="admin", correo="ana@empresa.co")
+    assert client.post(URL, json=datos, headers=headers_auth).json()["rol"] == "admin"
 
 
 def test_el_usuario_nuevo_puede_entrar(client, headers_auth):
@@ -141,7 +142,7 @@ def test_usuario_de_otra_empresa_no_existe(client, db, headers_auth, headers_otr
 def test_actualizar_usuario(client, cajero, headers_auth):
     respuesta = client.put(
         f"{URL}{cajero.id}",
-        json={"nombre": "Cajero Mañana", "usuario": "cajero_manana", "rol": "admin", "activo": True},
+        json={"nombre": "Cajero Mañana", "usuario": "cajero_manana", "rol": "admin", "activo": True, "correo": "Manana@Empresa.co"},
         headers=headers_auth,
     )
 
@@ -150,6 +151,7 @@ def test_actualizar_usuario(client, cajero, headers_auth):
         "id": cajero.id,
         "nombre": "Cajero Mañana",
         "usuario": "cajero_manana",
+        "correo": "manana@empresa.co",
         "rol": "admin",
         "activo": True,
         "created_at": None,
@@ -211,7 +213,7 @@ def test_cambiar_el_rol_aplica_de_inmediato(client, cajero, headers_auth, header
     """El rol se lee de la base en cada petición: el token del cajero ya sirve como admin."""
     assert client.get(URL, headers=headers_cajero).status_code == 403
 
-    client.patch(f"{URL}{cajero.id}", json={"rol": "admin"}, headers=headers_auth)
+    client.patch(f"{URL}{cajero.id}", json={"rol": "admin", "correo": "cajero@empresa.co"}, headers=headers_auth)
 
     assert client.get(URL, headers=headers_cajero).status_code == 200
 
@@ -257,7 +259,7 @@ def test_un_admin_desactivado_no_cuenta(client, db, admin_uno, empresa_existente
 def test_cambiar_nombre_del_unico_admin_si_se_puede(client, admin_uno, headers_auth):
     respuesta = client.put(
         f"{URL}{admin_uno.id}",
-        json={"nombre": "Dueña", "usuario": "duena", "rol": "admin", "activo": True},
+        json={"nombre": "Dueña", "usuario": "duena", "rol": "admin", "activo": True, "correo": "uno@empresa.co"},
         headers=headers_auth,
     )
 
